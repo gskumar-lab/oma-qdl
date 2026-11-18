@@ -114,12 +114,34 @@ void Backend::setBusy(bool busy) {
 }
 
 void Backend::refresh() {
+    requestRefresh(false, false);
+}
+
+// The 2.5 s background refresh should not flash the busy spinner; it is not
+// something the user asked for and the window stays usable while it runs.
+void Backend::refreshQuietly() {
+    requestRefresh(true, false);
+}
+
+void Backend::refreshAfterAction() {
+    requestRefresh(false, true);
+}
+
+void Backend::requestRefresh(bool quiet, bool afterAction) {
     // One snapshot at a time. Actions may request a refresh while a snapshot
-    // is still running; coalesce those into a single follow-up.
+    // is still running; coalesce those into a single follow-up. If an action
+    // changed state, the in-flight snapshot is stale and must not be applied.
     if (m_refreshProcess) {
+        if (m_refreshPending)
+            m_pendingQuiet = m_pendingQuiet && quiet;
+        else
+            m_pendingQuiet = quiet;
         m_refreshPending = true;
+        if (afterAction)
+            m_discardCurrentRefresh = true;
         return;
     }
+    m_refreshQuiet = quiet;
     startRefresh();
 }
 
@@ -130,7 +152,7 @@ void Backend::startRefresh() {
         return;
     }
 
-    setBusy(true);
+    setBusy(!m_refreshQuiet);
     auto *process = new QProcess(this);
     m_refreshProcess = process;
 
@@ -145,9 +167,12 @@ void Backend::startRefresh() {
     connect(process, &QProcess::errorOccurred, this, [this, finish] {
         if (!finish())
             return;
-        refreshLegacy();
+        if (!m_discardCurrentRefresh)
+            refreshLegacy();
+        m_discardCurrentRefresh = false;
         if (m_refreshPending) {
             m_refreshPending = false;
+            m_refreshQuiet = m_pendingQuiet;
             startRefresh();
         } else {
             setBusy(false);
@@ -163,17 +188,21 @@ void Backend::startRefresh() {
         QJsonParseError parseError;
         const QJsonDocument document = QJsonDocument::fromJson(output, &parseError);
         const QJsonObject envelope = document.object();
-        if (code == 0 && status == QProcess::NormalExit &&
-            parseError.error == QJsonParseError::NoError && document.isObject() &&
-            envelope.value("ok").toBool(false) && envelope.value("data").isObject()) {
+        if (m_discardCurrentRefresh) {
+            // An action already changed the state this snapshot describes.
+        } else if (code == 0 && status == QProcess::NormalExit &&
+                   parseError.error == QJsonParseError::NoError && document.isObject() &&
+                   envelope.value("ok").toBool(false) && envelope.value("data").isObject()) {
             applySnapshot(envelope.value("data").toObject());
         } else {
             // Older script versions do not have the snapshot command.
             refreshLegacy();
         }
+        m_discardCurrentRefresh = false;
 
         if (m_refreshPending) {
             m_refreshPending = false;
+            m_refreshQuiet = m_pendingQuiet;
             startRefresh();
         } else {
             setBusy(false);
@@ -276,7 +305,7 @@ void Backend::refreshLegacy() {
 void Backend::runAction(const QStringList &args, const QString &message) {
     QString error;
     command(args, &error);
-    refresh();
+    refreshAfterAction();
     setStatus(error.isEmpty() ? message : tr("Error: %1").arg(error));
 }
 
@@ -291,7 +320,7 @@ void Backend::runActions(const QList<QStringList> &commands, const QString &mess
         if (!stepError.isEmpty())
             error = stepError;
     }
-    refresh();
+    refreshAfterAction();
     setStatus(error.isEmpty() ? message : tr("Error: %1").arg(error));
 }
 

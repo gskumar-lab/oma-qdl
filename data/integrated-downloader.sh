@@ -745,7 +745,8 @@ read_saved_limit() {
 
 apply_limit_to_daemon() {
     local value="$1" payload
-    [[ -n "$value" && "$value" != "0" ]] || return 0
+    # "0" is aria2's way of removing the limit, so it must be sent too.
+    [[ -n "$value" ]] || return 0
     payload=$(jq -n --arg token "token:$RPC_SECRET" --arg sp "$value" '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.changeGlobalOption", "params":[$token, {"max-overall-download-limit": $sp}]}')
     curl -s --connect-timeout 1 --max-time 2 -d "$payload" "http://localhost:$RPC_PORT/jsonrpc" > /dev/null
 }

@@ -416,7 +416,9 @@ ApplicationWindow {
             completionTimer.restart()
         }
         function onSpeedLimitChanged() {
-            limitField.text = win.limitText(backend.speedLimit)
+            // Never overwrite what the user is in the middle of typing.
+            if (!limitField.activeFocus)
+                limitField.text = win.limitText(backend.speedLimit)
         }
     }
 
@@ -505,7 +507,7 @@ ApplicationWindow {
         interval: 2500
         running: !win.helpVisible && !mediaDialogVisible
         repeat: true
-        onTriggered: { if (!backend.busy) backend.refresh() }
+        onTriggered: backend.refreshQuietly()
     }
 
     Item {
@@ -1164,7 +1166,9 @@ ApplicationWindow {
                     id: limitField
                     objectName: "limitField"
                     implicitWidth: 90
-                    text: win.limitText(backend.speedLimit)
+                    // Assign once instead of binding so live refreshes cannot
+                    // replace the value while it is being edited.
+                    Component.onCompleted: text = win.limitText(backend.speedLimit)
                     placeholderText: "2M"
                     selectByMouse: true
                     onAccepted: backend.setSpeedLimit(text)

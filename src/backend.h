@@ -39,6 +39,7 @@ public:
     QJsonObject command(const QStringList &args, QString *error = nullptr, int timeoutMs = 15000);
 
     Q_INVOKABLE void refresh();
+    Q_INVOKABLE void refreshQuietly();
     Q_INVOKABLE void add(const QString &url);
     Q_INVOKABLE void addMedia(const QString &url);
     Q_INVOKABLE QVariantList formats(const QString &url, bool playlist);
@@ -80,6 +81,8 @@ signals:
 
 private:
     QJsonValue data(const QStringList &args, QString *error, int timeoutMs = 15000);
+    void requestRefresh(bool quiet, bool afterAction);
+    void refreshAfterAction();
     void startRefresh();
     void applySnapshot(const QJsonObject &data);
     void refreshLegacy();
@@ -101,6 +104,9 @@ private:
     bool m_busy = false;
     QProcess *m_refreshProcess = nullptr;
     bool m_refreshPending = false;
+    bool m_refreshQuiet = false;
+    bool m_pendingQuiet = true;
+    bool m_discardCurrentRefresh = false;
     QProcess *m_formatsProcess = nullptr;
     QTimer *m_formatsTimeout = nullptr;
 };
