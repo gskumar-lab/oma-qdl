@@ -61,6 +61,46 @@ esac
         qunsetenv("OMA_QDL_SCRIPT");
     }
 
+    void backendFetchesFormatsAndMediaOptions()
+    {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh"), argsFile = dir.filePath("args.txt");
+        const QString body = R"sh(#!/bin/sh
+case "$2" in
+  active|queue|history) echo '{"ok":true,"data":[]}' ;;
+  limit) echo '{"ok":true,"data":{"limit":"0"}}' ;;
+  formats) echo '{"ok":true,"data":[{"id":"248","kind":"video","label":"1080p"},{"id":"140","kind":"audio","label":"audio only"}]}' ;;
+  media_options) printf '%s\n' "$@" > ')sh" + argsFile + R"sh('; echo '{"ok":true}' ;;
+  *) echo '{"ok":true}' ;;
+esac
+)sh";
+        QVERIFY(write(script, body.toUtf8()));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+
+        Backend backend;
+        const QString url = "https://example.org/watch?v=1";
+
+        QCOMPARE(backend.formats(url, true).size(), 2);
+
+        QSignalSpy ready(&backend, &Backend::formatsReady);
+        backend.fetchFormats(url, false);
+        QTRY_COMPARE(ready.count(), 1);
+        const QVariantList asyncFormats = ready.takeFirst().at(0).value<QVariantList>();
+        QCOMPARE(asyncFormats.size(), 2);
+        QCOMPARE(asyncFormats.at(0).toMap().value("id").toString(), QString("248"));
+
+        backend.addMediaOptions(url, true, "248", "140", true, true, false, "~/Movies");
+        QCOMPARE(backend.status(), QString("Media download started"));
+
+        QFile file(argsFile);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QStringList args = QString::fromUtf8(file.readAll()).trimmed().split('\n');
+        QCOMPARE(args, QStringList({"--json", "media_options", url, "true", "248", "140",
+                                    "true", "true", "false", "~/Movies"}));
+        qunsetenv("OMA_QDL_SCRIPT");
+    }
+
     void themeFallsBack()
     {
         QTemporaryDir dir;

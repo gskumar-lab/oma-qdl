@@ -1,6 +1,6 @@
 ---
 name: oma-qdl
-description: Queue and manage downloads on this machine through oma-qdl. Use when asked to download a URL/torrent or media, check download progress, pause/resume/cancel, or change the download speed limit.
+description: Queue and manage downloads on this machine through oma-qdl. Use when asked to download a URL/torrent or media, check download progress, pause/resume/cancel, pick media formats, or change the download speed limit.
 ---
 
 # oma-qdl
@@ -15,7 +15,8 @@ oma-qdl queue                     # paused/failed/canceled items with kind and d
 oma-qdl history                   # history log entries
 oma-qdl completed                 # completed log entries
 oma-qdl add URL                   # aria2: HTTP(S), FTP, magnet, or a .torrent path
-oma-qdl media URL                 # yt-dlp media download
+oma-qdl formats URL [--playlist]  # {id, ext, kind, label, size}; kind is video or audio
+oma-qdl media URL [flags]         # yt-dlp media download
 oma-qdl pause ID                  # ID from `active`; YTDLP-<pid> works too
 oma-qdl resume ID
 oma-qdl cancel ID
@@ -23,6 +24,22 @@ oma-qdl retry KIND VALUE           # KIND from `queue`; VALUE is job/detail
 oma-qdl clear KIND VALUE
 oma-qdl limit                     # current global speed limit ("0" means unlimited)
 oma-qdl setlimit SPEED             # e.g. 2M, 500K, 0
+```
+
+`media` flags, matching the TUI's media menu:
+
+- `--playlist` — keep the whole playlist (default is a single video)
+- `--video ID` / `--audio ID` — format IDs from `formats`; both together become `-f VIDEO+AUDIO`
+- `--subs` — write and embed all English subtitles
+- `--chapters` — embed chapters
+- `--description` — write the video description
+- `--dir PATH` — save folder (`~` is expanded; default `~/Downloads`)
+
+Example:
+
+```sh
+oma-qdl formats 'https://example.org/watch?v=1' --playlist
+oma-qdl media 'https://example.org/watch?v=1' --video 248 --audio 140 --subs --dir ~/Videos
 ```
 
 Prefer `active`/`queue` for state instead of reading `~/.local/share/qdl` files

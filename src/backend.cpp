@@ -8,9 +8,17 @@
 #include <QJsonDocument>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QTimer>
 
 Backend::Backend(QObject *parent) : QObject(parent) {
     refresh();
+}
+
+Backend::~Backend() {
+    if (m_formatsProcess && m_formatsProcess->state() != QProcess::NotRunning) {
+        m_formatsProcess->kill();
+        m_formatsProcess->waitForFinished(1000);
+    }
 }
 
 QString Backend::scriptPath() const {
@@ -30,7 +38,7 @@ QString Backend::scriptPath() const {
     return {};
 }
 
-QJsonObject Backend::command(const QStringList &args, QString *error) {
+QJsonObject Backend::command(const QStringList &args, QString *error, int timeoutMs) {
     const QString program = scriptPath();
     if (program.isEmpty()) {
         if (error)
@@ -45,7 +53,7 @@ QJsonObject Backend::command(const QStringList &args, QString *error) {
             *error = tr("Could not start the downloader script");
         return {};
     }
-    if (!process.waitForFinished(15000)) {
+    if (!process.waitForFinished(timeoutMs)) {
         process.kill();
         process.waitForFinished(1000);
         if (error)
@@ -76,8 +84,8 @@ QJsonObject Backend::command(const QStringList &args, QString *error) {
     return object;
 }
 
-QJsonValue Backend::data(const QStringList &args, QString *error) {
-    return command(args, error).value("data");
+QJsonValue Backend::data(const QStringList &args, QString *error, int timeoutMs) {
+    return command(args, error, timeoutMs).value("data");
 }
 
 void Backend::setStatus(const QString &message) {
@@ -152,6 +160,114 @@ void Backend::addMedia(const QString &url) {
         return;
     }
     runAction({"--json", "media", url.trimmed()}, tr("Media download started"));
+}
+
+QVariantList Backend::formats(const QString &url, bool playlist) {
+    if (url.trimmed().isEmpty()) {
+        setStatus(tr("Enter a URL first"));
+        return {};
+    }
+    QString error;
+    const QJsonValue value = data({"--json", "formats", url.trimmed(),
+                                   playlist ? "true" : "false"}, &error, 30000);
+    if (!error.isEmpty()) {
+        setStatus(tr("Error: %1").arg(error));
+        return {};
+    }
+    const QVariantList result = value.toArray().toVariantList();
+    if (result.isEmpty())
+        setStatus(tr("No formats found for this URL"));
+    return result;
+}
+
+// Fetching with -J can take several seconds, so the dialog uses this instead
+// of the blocking helper above.
+void Backend::fetchFormats(const QString &url, bool playlist) {
+    const QString trimmed = url.trimmed();
+    const QString program = scriptPath();
+    if (trimmed.isEmpty() || program.isEmpty()) {
+        const QString message = trimmed.isEmpty() ? tr("Enter a URL first")
+                                                  : tr("The downloader script is not installed");
+        setStatus(message);
+        emit formatsFailed(message);
+        return;
+    }
+
+    if (m_formatsProcess) {
+        m_formatsProcess->kill();
+        m_formatsProcess->waitForFinished(1000);
+        m_formatsProcess->deleteLater();
+        m_formatsProcess = nullptr;
+    }
+
+    auto *process = new QProcess(this);
+    m_formatsProcess = process;
+    auto *timeout = new QTimer(process);
+    timeout->setSingleShot(true);
+    timeout->setInterval(30000);
+    connect(timeout, &QTimer::timeout, process, [process] { process->kill(); });
+
+    auto fail = [this, process](const QString &message) {
+        if (m_formatsProcess == process)
+            m_formatsProcess = nullptr;
+        setStatus(message);
+        emit formatsFailed(message);
+        process->deleteLater();
+    };
+
+    connect(process, &QProcess::errorOccurred, process, [this, process, fail] {
+        process->disconnect(this);
+        fail(tr("Could not fetch formats for this URL"));
+    });
+    connect(process, &QProcess::finished, this, [this, process, fail](int code, QProcess::ExitStatus status) {
+        if (code != 0 || status != QProcess::NormalExit) {
+            const QString fromScript = QString::fromUtf8(process->readAllStandardError()).trimmed();
+            fail(fromScript.isEmpty() ? tr("Could not fetch formats for this URL")
+                                      : tr("Error: %1").arg(fromScript));
+            return;
+        }
+
+        QJsonParseError parseError;
+        const QJsonDocument document = QJsonDocument::fromJson(process->readAllStandardOutput(), &parseError);
+        if (m_formatsProcess == process)
+            m_formatsProcess = nullptr;
+        process->deleteLater();
+
+        if (parseError.error != QJsonParseError::NoError || !document.isObject() ||
+            !document.object().value("ok").toBool(false)) {
+            const QString message = tr("Could not fetch formats for this URL");
+            setStatus(message);
+            emit formatsFailed(message);
+            return;
+        }
+
+        const QVariantList result = document.object().value("data").toArray().toVariantList();
+        if (result.isEmpty()) {
+            const QString message = tr("No formats found for this URL");
+            setStatus(message);
+            emit formatsFailed(message);
+            return;
+        }
+        emit formatsReady(result);
+    });
+
+    process->start("bash", {program, "--json", "formats", trimmed,
+                            playlist ? "true" : "false"});
+    timeout->start();
+}
+
+void Backend::addMediaOptions(const QString &url, bool playlist, const QString &video,
+                              const QString &audio, bool subtitles, bool chapters,
+                              bool description, const QString &directory) {
+    if (url.trimmed().isEmpty()) {
+        setStatus(tr("Enter a URL first"));
+        return;
+    }
+    const auto yesNo = [](bool value) { return value ? QString("true") : QString("false"); };
+    runAction({"--json", "media_options", url.trimmed(),
+               yesNo(playlist), video.trimmed(), audio.trimmed(),
+               yesNo(subtitles), yesNo(chapters), yesNo(description), directory.trimmed()},
+              tr("Media download started"));
 }
 
 void Backend::pause(const QString &id) {

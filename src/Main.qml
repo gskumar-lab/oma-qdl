@@ -18,11 +18,86 @@ ApplicationWindow {
     Material.roundedScale: theme.radius
 
     property bool helpVisible: false
+    property bool mediaDialogVisible: false
+    property bool formatsBusy: false
+    property var videoFormats: []
+    property var audioFormats: []
+    property string mediaError: ""
+
+    function openMediaDialog() {
+        mediaUrlField.text = urlField.text
+        videoFormats = []
+        audioFormats = []
+        mediaError = ""
+        formatsBusy = false
+        playlistBox.checked = false
+        subsBox.checked = false
+        chaptersBox.checked = false
+        descriptionBox.checked = false
+        dirField.text = "~/Downloads"
+        videoCombo.currentIndex = -1
+        audioCombo.currentIndex = -1
+        win.helpVisible = false
+        mediaDialogVisible = true
+    }
+
+    function applyFormats(all) {
+        var videos = [], audios = []
+        for (var i = 0; i < all.length; ++i) {
+            if (all[i].kind === "video") videos.push(all[i])
+            else if (all[i].kind === "audio") audios.push(all[i])
+        }
+        videoFormats = videos
+        audioFormats = audios
+    }
+
+    function fetchMediaFormats() {
+        if (mediaUrlField.text.trim() === "") {
+            mediaError = qsTr("Enter a URL first")
+            return
+        }
+        mediaError = ""
+        formatsBusy = true
+        backend.fetchFormats(mediaUrlField.text.trim(), playlistBox.checked)
+    }
+
+    Connections {
+        target: backend
+        function onFormatsReady(formats) {
+            formatsBusy = false
+            win.applyFormats(formats)
+        }
+        function onFormatsFailed(message) {
+            formatsBusy = false
+            videoFormats = []
+            audioFormats = []
+            mediaError = message
+        }
+    }
+
+    function startMedia() {
+        if (mediaUrlField.text.trim() === "") {
+            mediaError = qsTr("Enter a URL first")
+            return
+        }
+        var video = videoCombo.currentIndex >= 0 ? videoCombo.currentValue : ""
+        var audio = audioCombo.currentIndex >= 0 ? audioCombo.currentValue : ""
+        backend.addMediaOptions(mediaUrlField.text.trim(), playlistBox.checked,
+                                video, audio, subsBox.checked, chaptersBox.checked,
+                                descriptionBox.checked, dirField.text.trim())
+        mediaDialogVisible = false
+    }
 
     Shortcut {
         sequence: "?"
         context: Qt.ApplicationShortcut
+        enabled: !mediaDialogVisible
         onActivated: win.helpVisible = !win.helpVisible
+    }
+    Shortcut {
+        sequence: "Ctrl+M"
+        context: Qt.ApplicationShortcut
+        onActivated: win.openMediaDialog()
     }
     Shortcut {
         sequence: "Escape"
@@ -104,7 +179,7 @@ ApplicationWindow {
                 }
                 Button {
                     text: qsTr("Media")
-                    onClicked: backend.addMedia(urlField.text)
+                    onClicked: win.openMediaDialog()
                     Material.roundedScale: Math.min(4, theme.radius)
                 }
             }
@@ -299,6 +374,130 @@ ApplicationWindow {
 
         Rectangle {
             anchors.fill: parent
+            visible: mediaDialogVisible
+            color: "#cc000000"
+            MouseArea {
+                anchors.fill: parent
+                onClicked: mediaDialogVisible = false
+            }
+            Rectangle {
+                anchors.centerIn: parent
+                width: Math.min(560, parent.width - 48)
+                height: 470
+                color: "#18181b"
+                radius: Math.min(8, theme.radius)
+                border.color: theme.accent
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 20
+                    spacing: 8
+
+                    Label {
+                        text: qsTr("Add media")
+                        font.pixelSize: 20
+                        color: theme.accent
+                    }
+                    TextField {
+                        id: mediaUrlField
+                        objectName: "mediaUrlField"
+                        Layout.fillWidth: true
+                        placeholderText: qsTr("Media URL")
+                        selectByMouse: true
+                        Material.roundedScale: Math.min(4, theme.radius)
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        CheckBox {
+                            id: playlistBox
+                            text: qsTr("Playlist")
+                            Material.roundedScale: Math.min(4, theme.radius)
+                        }
+                        Button {
+                            text: qsTr("Fetch formats")
+                            onClicked: win.fetchMediaFormats()
+                            Material.roundedScale: Math.min(4, theme.radius)
+                        }
+                        BusyIndicator {
+                            running: win.formatsBusy
+                            visible: win.formatsBusy
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
+                    Label { text: qsTr("Video format") }
+                    ComboBox {
+                        id: videoCombo
+                        Layout.fillWidth: true
+                        model: videoFormats
+                        textRole: "label"
+                        valueRole: "id"
+                        displayText: currentIndex >= 0 ? currentText : qsTr("Best available")
+                        Material.roundedScale: Math.min(4, theme.radius)
+                    }
+                    Label { text: qsTr("Audio format") }
+                    ComboBox {
+                        id: audioCombo
+                        Layout.fillWidth: true
+                        model: audioFormats
+                        textRole: "label"
+                        valueRole: "id"
+                        displayText: currentIndex >= 0 ? currentText : qsTr("Best available")
+                        Material.roundedScale: Math.min(4, theme.radius)
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        CheckBox {
+                            id: subsBox
+                            text: qsTr("Subtitles")
+                            Material.roundedScale: Math.min(4, theme.radius)
+                        }
+                        CheckBox {
+                            id: chaptersBox
+                            text: qsTr("Chapters")
+                            Material.roundedScale: Math.min(4, theme.radius)
+                        }
+                        CheckBox {
+                            id: descriptionBox
+                            text: qsTr("Description")
+                            Material.roundedScale: Math.min(4, theme.radius)
+                        }
+                    }
+                    TextField {
+                        id: dirField
+                        Layout.fillWidth: true
+                        text: "~/Downloads"
+                        placeholderText: qsTr("Save folder")
+                        selectByMouse: true
+                        Material.roundedScale: Math.min(4, theme.radius)
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: mediaError
+                        visible: mediaError !== ""
+                        wrapMode: Text.WordWrap
+                        color: "#ff6666"
+                    }
+                    Item { Layout.fillHeight: true }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Button {
+                            text: qsTr("Cancel")
+                            onClicked: mediaDialogVisible = false
+                            Material.roundedScale: Math.min(4, theme.radius)
+                        }
+                        Item { Layout.fillWidth: true }
+                        Button {
+                            text: qsTr("Start")
+                            onClicked: win.startMedia()
+                            Material.roundedScale: Math.min(4, theme.radius)
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            anchors.fill: parent
             visible: win.helpVisible
             color: "#cc000000"
             MouseArea {
@@ -326,6 +525,7 @@ ApplicationWindow {
                         wrapMode: Text.WordWrap
                         text: qsTr("Space — add the URL above\n"
                                    + "Ctrl+L — focus the URL field\n"
+                                   + "Ctrl+M — media options\n"
                                    + "Ctrl+R — refresh\n"
                                    + "Ctrl+1/2/3 — switch tabs\n"
                                    + "Q — quit\n"

@@ -63,8 +63,35 @@ int runCli(Backend &backend, const QStringList &arguments) {
         scriptArgs[1] = "queue";
     else if (command == "completed" || command == "active" || command == "history" || command == "limit")
         scriptArgs[1] = command;
-    else if (command == "add" || command == "media" || command == "pause" || command == "resume" ||
-             command == "cancel" || command == "retry" || command == "clear" || command == "setlimit") {
+    else if (command == "formats") {
+        if (args.isEmpty())
+            return fail("formats needs a URL");
+        const QString playlist = args.contains("--playlist") ? "true" : "false";
+        scriptArgs = {"--json", "formats", args.first(), playlist};
+    } else if (command == "media") {
+        if (args.isEmpty())
+            return fail("media needs a URL");
+        QString playlist = "false", video, audio, subtitles = "false", chapters = "false", description = "false", directory;
+        for (int i = 1; i < args.size(); ++i) {
+            const QString flag = args.at(i);
+            if (flag == "--playlist") playlist = "true";
+            else if (flag == "--subs") subtitles = "true";
+            else if (flag == "--chapters") chapters = "true";
+            else if (flag == "--description") description = "true";
+            else if (flag == "--video" || flag == "--audio" || flag == "--dir") {
+                if (++i >= args.size())
+                    return fail(flag + " needs a value");
+                if (flag == "--video") video = args.at(i);
+                else if (flag == "--audio") audio = args.at(i);
+                else directory = args.at(i);
+            } else {
+                return fail("Unknown media option: " + flag);
+            }
+        }
+        scriptArgs = {"--json", "media_options", args.first(), playlist, video, audio,
+                      subtitles, chapters, description, directory};
+    } else if (command == "add" || command == "pause" || command == "resume" ||
+               command == "cancel" || command == "retry" || command == "clear" || command == "setlimit") {
         const int expected = command == "retry" || command == "clear" ? 2 : 1;
         if (args.size() < expected)
             return fail(command + " needs " + QString::number(expected) + " argument(s)");

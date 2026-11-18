@@ -24,7 +24,7 @@ int main(int argc, char *argv[]) {
     const bool graphical = first.isEmpty() || first == "open";
 
     if (first == "-v" || first == "--version") {
-        std::fputs("oma-qdl 1.0.0\n", stdout);
+        std::fputs("oma-qdl 1.1.0\n", stdout);
         return 0;
     }
     if (first == "-h" || first == "--help") {
@@ -34,7 +34,10 @@ int main(int argc, char *argv[]) {
             "  open                    Show the window (default)\n"
             "  active | queue          List downloads as JSON\n"
             "  history | completed     List log entries as JSON\n"
-            "  add URL | media URL     Queue a download\n"
+            "  add URL                 Queue a standard download\n"
+            "  media URL [flags]       Queue media: --playlist --video ID --audio ID\n"
+            "                          --subs --chapters --description --dir PATH\n"
+            "  formats URL [--playlist]\n"
             "  pause ID | resume ID | cancel ID\n"
             "  retry KIND VALUE | clear KIND VALUE\n"
             "  limit | setlimit SPEED\n"
@@ -63,7 +66,7 @@ int main(int argc, char *argv[]) {
 
     auto *app = static_cast<QGuiApplication *>(core);
     app->setApplicationName("oma-qdl");
-    app->setApplicationVersion("1.0.0");
+    app->setApplicationVersion("1.1.0");
     app->setDesktopFileName("oma-qdl");
     app->setWindowIcon(QIcon::fromTheme("oma-qdl"));
     QQuickStyle::setStyle("Material");

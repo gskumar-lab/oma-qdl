@@ -5,6 +5,9 @@
 #include <QObject>
 #include <QVariantList>
 
+class QProcess;
+class QTimer;
+
 // Owns all state and work. The shell script does the actual downloading;
 // this class only drives its headless JSON API and exposes the results to QML.
 class Backend : public QObject {
@@ -19,6 +22,7 @@ class Backend : public QObject {
 
 public:
     explicit Backend(QObject *parent = nullptr);
+    ~Backend() override;
 
     QVariantList active() const { return m_active; }
     QVariantList queue() const { return m_queue; }
@@ -29,11 +33,16 @@ public:
     QString scriptPath() const;
 
     // Full JSON envelope, used by the command-line interface.
-    QJsonObject command(const QStringList &args, QString *error = nullptr);
+    QJsonObject command(const QStringList &args, QString *error = nullptr, int timeoutMs = 15000);
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void add(const QString &url);
     Q_INVOKABLE void addMedia(const QString &url);
+    Q_INVOKABLE QVariantList formats(const QString &url, bool playlist);
+    Q_INVOKABLE void fetchFormats(const QString &url, bool playlist);
+    Q_INVOKABLE void addMediaOptions(const QString &url, bool playlist, const QString &video,
+                                     const QString &audio, bool subtitles, bool chapters,
+                                     bool description, const QString &directory);
     Q_INVOKABLE void pause(const QString &id);
     Q_INVOKABLE void resume(const QString &id);
     Q_INVOKABLE void cancel(const QString &id);
@@ -48,9 +57,11 @@ signals:
     void statusChanged();
     void speedLimitChanged();
     void busyChanged();
+    void formatsReady(const QVariantList &formats);
+    void formatsFailed(const QString &error);
 
 private:
-    QJsonValue data(const QStringList &args, QString *error);
+    QJsonValue data(const QStringList &args, QString *error, int timeoutMs = 15000);
     void runAction(const QStringList &args, const QString &message);
     void setStatus(const QString &message);
     void setBusy(bool busy);
@@ -61,4 +72,6 @@ private:
     QString m_status;
     QString m_speedLimit = "0";
     bool m_busy = false;
+    QProcess *m_formatsProcess = nullptr;
+    QTimer *m_formatsTimeout = nullptr;
 };

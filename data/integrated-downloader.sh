@@ -4,7 +4,7 @@
 # CONFIGURATION & INITIALIZATION
 # ==========================================
 # 3.1.0 — patched rewrite of 3.0.1. See README.md in this directory.
-VERSION="3.2.0"
+VERSION="3.3.0"
 QDL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/qdl"
 TEMP_DIR="$QDL_DIR/temp"
 YT_TMP_BASE="$QDL_DIR/yt-dlp"
@@ -278,6 +278,35 @@ add_ytdlp_cli_default() {
     echo "✅ Media Download started in background: $url"
 }
 
+# Same option set as the TUI's media menu, driven by the headless API.
+add_ytdlp_configured() {
+    local url="$1" playlist="$2" video="$3" audio="$4" subs="$5" chapters="$6" description="$7" save_path="$8"
+    [[ -z "$save_path" ]] && save_path="$DL_DIR"
+    save_path="${save_path/#\~/$HOME}"
+    mkdir -p "$save_path" || json_fail "Cannot create folder: $save_path"
+
+    local job_id=$(new_job_id)
+    local tmp_dir="$YT_TMP_BASE/$job_id"
+    mkdir -p "$tmp_dir/data"
+
+    local cmd=(yt-dlp -4 --newline --no-colors)
+    if [[ "$playlist" == "true" || "$playlist" == "1" ]]; then cmd+=(--yes-playlist); else cmd+=(--no-playlist); fi
+    cmd+=(-P "$tmp_dir/data")
+    if [[ -n "$video" && -n "$audio" ]]; then cmd+=(-f "${video}+${audio}")
+    elif [[ -n "$video" ]]; then cmd+=(-f "$video")
+    elif [[ -n "$audio" ]]; then cmd+=(-f "$audio"); fi
+    [[ "$subs" == "true" || "$subs" == "1" ]] && cmd+=(--write-subs --embed-subs --sub-langs "all,en")
+    [[ "$chapters" == "true" || "$chapters" == "1" ]] && cmd+=(--embed-chapters)
+    [[ "$description" == "true" || "$description" == "1" ]] && cmd+=(--write-description)
+    cmd+=("$url")
+
+    echo "$url" > "$tmp_dir/url.txt"; echo "$save_path" > "$tmp_dir/save_path.txt"
+    write_cmd_script "$tmp_dir" "${cmd[@]}"
+    echo "$(date '+%Y-%m-%d %H:%M:%S') | $url" >> "$HISTORY_FILE"
+
+    run_ytdlp_download "$tmp_dir" & disown "$!"
+}
+
 # ==========================================
 # HELPER FUNCTIONS: LIST QUEUES
 # ==========================================
@@ -386,6 +415,39 @@ json_ok() {
 
 json_done() {
     echo '{"ok": true}'
+}
+
+# Formats come from yt-dlp's own JSON (-J), not from parsing its table. The
+# first item of a playlist describes the formats available for the whole set.
+json_formats() {
+    local url="$1" playlist="$2" raw result
+    if [[ "$playlist" == "true" || "$playlist" == "1" ]]; then
+        raw=$(yt-dlp -4 -J --yes-playlist --playlist-items 1 "$url" 2>/dev/null)
+    else
+        raw=$(yt-dlp -4 -J --no-playlist "$url" 2>/dev/null)
+    fi
+    [[ -z "$raw" ]] && json_fail "Could not fetch formats for this URL"
+
+    result=$(printf '%s\n' "$raw" | jq -c '[.formats // [] | .[] |
+        select(.format_id != null)
+        | select(((.format_note // "") | ascii_downcase | contains("storyboard")) | not) |
+        {
+            id: (.format_id | tostring),
+            ext: (.ext // ""),
+            kind: (if ((.vcodec // "none") == "none" and (.acodec // "none") != "none") then "audio"
+                   else "video" end),
+            label: ([
+                (.format_note // ""),
+                (if .width then ((.width | tostring) + "x" + (.height | tostring)) else "" end),
+                (.ext // ""),
+                (if ((.vcodec // "none") != "none") then (.vcodec | tostring) else "" end),
+                (if ((.acodec // "none") != "none") then (.acodec | tostring) else "" end)
+            ] | map(select(length > 0)) | join(" · ")),
+            size: ((.filesize_approx // .filesize // 0) | tonumber)
+        }
+    ]' | head -n 1)
+    [[ -z "$result" ]] && result='[]'
+    echo "$result"
 }
 
 # One yt-dlp job as a JSON object. The PID file is authoritative: pgrep would
@@ -617,6 +679,13 @@ if [[ $# -gt 0 ]]; then
                     media)
                         [[ -n "$2" ]] || json_fail "--json media needs a URL"
                         add_ytdlp_cli_default "$2" > /dev/null 2>&1
+                        json_done ;;
+                    formats)
+                        [[ -n "$2" ]] || json_fail "--json formats needs a URL"
+                        json_ok "$(json_formats "$2" "$3")" ;;
+                    media_options)
+                        [[ -n "$2" ]] || json_fail "--json media_options needs a URL"
+                        add_ytdlp_configured "$2" "${3:-false}" "${4:-}" "${5:-}" "${6:-false}" "${7:-false}" "${8:-false}" "${9:-}"
                         json_done ;;
                     pause|resume|cancel)
                         [[ -n "$2" ]] || json_fail "--json $sub needs a task id"
