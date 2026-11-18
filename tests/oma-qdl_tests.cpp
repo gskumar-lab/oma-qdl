@@ -1,14 +1,65 @@
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickStyle>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QTemporaryDir>
+#include <QTimer>
+#include <QUrl>
 #include <QtTest>
+#include <cstdio>
 
+#include <QJsonDocument>
 #include "backend.h"
 #include "theme.h"
 #include "translator.h"
 
 class OmaQdlTests : public QObject {
     Q_OBJECT
+
+    static void collectItems(QQuickItem *item, const QString &name, QList<QQuickItem *> *out)
+    {
+        if (!item)
+            return;
+        if (item->objectName() == name)
+            out->append(item);
+        const QList<QQuickItem *> children = item->childItems();
+        for (QQuickItem *child : children)
+            collectItems(child, name, out);
+    }
+
+    static QList<QQuickItem *> itemsNamed(QQuickItem *root, const QString &name)
+    {
+        QList<QQuickItem *> result;
+        collectItems(root, name, &result);
+        return result;
+    }
+
+    static QQuickItem *itemNamed(QQuickItem *root, const QString &name)
+    {
+        const QList<QQuickItem *> found = itemsNamed(root, name);
+        return found.isEmpty() ? nullptr : found.first();
+    }
+
+    static QStringList textsNamed(QQuickItem *root, const QString &name)
+    {
+        QStringList result;
+        const QList<QQuickItem *> found = itemsNamed(root, name);
+        for (QQuickItem *item : found)
+            result << item->property("text").toString();
+        return result;
+    }
+
+    static void click(QQuickItem *item)
+    {
+        QVERIFY(item);
+        QVERIFY(QMetaObject::invokeMethod(item, "clicked"));
+        QTest::qWait(50);
+    }
 
 private slots:
     void backendReadsTheHeadlessApi()
@@ -181,6 +232,341 @@ esac
         backend.refresh();
         QCOMPARE(finished.count(), 1);
         QCOMPARE(finished.takeFirst().at(0).toString(), QString("new item"));
+        qunsetenv("OMA_QDL_SCRIPT");
+    }
+
+    void qmlDelegatesShowBackendData()
+    {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        const QString body = R"sh(#!/bin/sh
+case "$2" in
+  active) echo '{"ok":true,"data":[{"id":"GID1","kind":"aria2","name":"movie.mkv","progress":42}]}' ;;
+  queue) echo '{"ok":true,"data":[{"id":"ytjob","kind":"ytjob","label":"failed-video.mkv","detail":"url","job":"/tmp/job_x"}]}' ;;
+  limit) echo '{"ok":true,"data":{"limit":"0"}}' ;;
+  history) echo '{"ok":true,"data":[{"text":"a past download"}]}' ;;
+  completed) echo '{"ok":true,"data":[{"text":"a completed download"}]}' ;;
+  *) echo '{"ok":true}' ;;
+esac
+)sh";
+        QVERIFY(write(script, body.toUtf8()));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+
+        Translator translator("/nonexistent", QDir::currentPath() + "/../../src/i18n");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl::fromLocalFile(QFileInfo("../../src/Main.qml").absoluteFilePath()));
+        QVERIFY2(!engine.rootObjects().isEmpty(), "Main.qml failed to load");
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->setWidth(960);
+        window->setHeight(680);
+        window->show();
+        QTest::qWait(300);
+        window->grabWindow();
+
+        QQuickItem *content = window->contentItem();
+        QVERIFY(content);
+
+        QCOMPARE(backend.active().size(), 1);
+        QCOMPARE(textsNamed(content, "activeNameLabel").value(0), QString("movie.mkv"));
+        QCOMPARE(textsNamed(content, "activeProgressLabel").value(0), QString("42%"));
+
+        auto *tabs = itemNamed(content, "tabs");
+        QVERIFY(tabs);
+
+        tabs->setProperty("currentIndex", 1);
+        QTest::qWait(150);
+        window->grabWindow();
+        const QStringList queueTitles = textsNamed(content, "queueTitleLabel");
+        QVERIFY2(!queueTitles.isEmpty(), "No queue delegate rendered");
+        QVERIFY(queueTitles.first().contains("failed-video.mkv"));
+
+        tabs->setProperty("currentIndex", 2);
+        QTest::qWait(150);
+        window->grabWindow();
+        const QStringList historyTexts = textsNamed(content, "historyTextLabel");
+        QVERIFY2(!historyTexts.isEmpty(), "No history delegate rendered");
+        QVERIFY(historyTexts.first().contains("a past download"));
+
+        tabs->setProperty("currentIndex", 3);
+        QTest::qWait(150);
+        window->grabWindow();
+        const QStringList completedTexts = textsNamed(content, "completedTextLabel");
+        QVERIFY2(!completedTexts.isEmpty(), "No completed delegate rendered");
+        QVERIFY(completedTexts.first().contains("a completed download"));
+
+        qunsetenv("OMA_QDL_SCRIPT");
+    }
+
+    void qmlActionsDriveEveryQueue()
+    {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        const QString actionsFile = dir.filePath("actions.txt");
+        QVERIFY(write(dir.filePath("active.json"), QByteArray(
+            "{\"ok\":true,\"data\":[\n"
+            "  {\"id\":\"GID1\",\"kind\":\"aria2\",\"name\":\"one.mkv\",\"progress\":10},\n"
+            "  {\"id\":\"GID2\",\"kind\":\"yt\",\"name\":\"two.mkv\",\"progress\":20}\n"
+            "]}\n"
+        )));
+        QVERIFY(write(dir.filePath("queue.json"), QByteArray(
+            "{\"ok\":true,\"data\":[\n"
+            "  {\"id\":\"ytjob\",\"kind\":\"ytjob\",\"label\":\"job-video.mkv\",\"detail\":\"https://example.org/watch\",\"job\":\"/tmp/job_x\"},\n"
+            "  {\"id\":\"GID3\",\"kind\":\"aria2\",\"label\":\"paused.iso\",\"detail\":\"GID3\"},\n"
+            "  {\"id\":\"GID4\",\"kind\":\"error\",\"label\":\"failed.iso\",\"detail\":\"GID4\"},\n"
+            "  {\"id\":\"canceled\",\"kind\":\"canceled\",\"label\":\"canceled.iso\",\"detail\":\"https://example.org/canceled.iso\"}\n"
+            "]}\n"
+        )));
+        QVERIFY(write(dir.filePath("limit.json"), QByteArray(
+            "{\"ok\":true,\"data\":{\"limit\":\"0\"}}\n"
+        )));
+        QVERIFY(write(dir.filePath("history.json"), QByteArray(
+            "{\"ok\":true,\"data\":[\n"
+            "  {\"text\":\"2026-11-18 12:00:00 | https://example.org/a\"},\n"
+            "  {\"text\":\"2026-11-18 12:01:00 | https://example.org/b\"}\n"
+            "]}\n"
+        )));
+        QVERIFY(write(dir.filePath("completed.json"), QByteArray(
+            "{\"ok\":true,\"data\":[\n"
+            "  {\"text\":\"2026-11-18 12:02:00 | [YT-DLP] Video Processed\"},\n"
+            "  {\"text\":\"2026-11-18 12:03:00 | https://example.org/c\"}\n"
+            "]}\n"
+        )));
+
+        QString body =
+            "#!/bin/sh\n"
+            "data=\"@DATA@\"\n"
+            "case \"$2\" in\n"
+            "  active|queue|history|completed|limit)\n"
+            "    cat \"$data/$2.json\" ;;\n"
+            "  pause|resume|cancel|retry|clear|history_clear|completed_clear)\n"
+            "    printf '%s\\n' \"$*\" >> \"$data/actions.txt\"\n"
+            "    echo '{\"ok\":true}' ;;\n"
+            "  *) echo '{\"ok\":true}' ;;\n"
+            "esac\n";
+        body.replace("@DATA@", dir.path());
+        QVERIFY(write(script, body.toUtf8()));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+
+        Translator translator("/nonexistent", QDir::currentPath() + "/../../src/i18n");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl::fromLocalFile(QFileInfo("../../src/Main.qml").absoluteFilePath()));
+        QVERIFY2(!engine.rootObjects().isEmpty(), "Main.qml failed to load");
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->setWidth(960);
+        window->setHeight(680);
+        window->show();
+        QTest::qWait(300);
+        window->grabWindow();
+
+        QQuickItem *content = window->contentItem();
+        QVERIFY(content);
+        QObject *root = engine.rootObjects().first();
+        QCOMPARE(backend.active().size(), 2);
+        QCOMPARE(backend.queue().size(), 4);
+        QCOMPARE(backend.history().size(), 2);
+        QCOMPARE(backend.completed().size(), 2);
+
+        auto readActions = [&]() {
+            QFile file(actionsFile);
+            if (!file.open(QIODevice::ReadOnly))
+                return QStringList();
+            return QString::fromUtf8(file.readAll()).split('\n', Qt::SkipEmptyParts);
+        };
+        auto clickNth = [&](const QString &name, int index) {
+            const QList<QQuickItem *> found = itemsNamed(content, name);
+            if (index >= found.size())
+                return false;
+            click(found.at(index));
+            return true;
+        };
+        auto sorted = [](QStringList list) {
+            list.sort();
+            return list;
+        };
+
+        // Active: direct buttons on every row.
+        const int activeStart = readActions().size();
+        for (int row = 0; row < 2; ++row) {
+            QVERIFY(clickNth("activePauseDirect", row));
+            QVERIFY(clickNth("activeResumeDirect", row));
+            QVERIFY(clickNth("activeCancelDirect", row));
+        }
+        QCOMPARE(sorted(readActions().mid(activeStart)), sorted(QStringList({
+            "--json pause GID1", "--json resume GID1", "--json cancel GID1",
+            "--json pause GID2", "--json resume GID2", "--json cancel GID2"
+        })));
+
+        // Row checkboxes toggle one row without touching the rest.
+        QVERIFY(clickNth("activeRowCheck", 0));
+        QCOMPARE(root->property("selectedActive").toMap().size(), 1);
+        QVERIFY(root->property("selectedActive").toMap().contains("GID1"));
+        QVERIFY(clickNth("activeRowCheck", 0));
+        QCOMPARE(root->property("selectedActive").toMap().size(), 0);
+
+        // Filter narrows Select all to the visible row.
+        auto *search = itemNamed(content, "searchField");
+        QVERIFY(search);
+        search->forceActiveFocus();
+        QVERIFY(QMetaObject::invokeMethod(search, "insert", Q_ARG(int, 0), Q_ARG(QString, "two.mkv")));
+        QTest::qWait(100);
+        QCOMPARE(root->property("shownActive").toList().size(), 1);
+        QVERIFY(clickNth("selectAllButton", 0));
+        QCOMPARE(root->property("selectedActive").toMap().size(), 1);
+        QVERIFY(root->property("selectedActive").toMap().contains("GID2"));
+        QVERIFY(clickNth("clearSelectionButton", 0));
+        QCOMPARE(root->property("selectedActive").toMap().size(), 0);
+        search->setProperty("text", "");
+        QVERIFY(QMetaObject::invokeMethod(root, "rebuildViews"));
+        QTest::qWait(50);
+
+        // Active: batch buttons for the selected rows.
+        int before = readActions().size();
+        QVERIFY(clickNth("selectAllButton", 0));
+        QCOMPARE(root->property("selectedActive").toMap().size(), 2);
+        QVERIFY(clickNth("activePauseSelected", 0));
+        QVERIFY(clickNth("activeResumeSelected", 0));
+        QVERIFY(clickNth("activeCancelSelected", 0));
+        QCOMPARE(sorted(readActions().mid(before)), sorted(QStringList({
+            "--json pause GID1", "--json pause GID2",
+            "--json resume GID1", "--json resume GID2",
+            "--json cancel GID1", "--json cancel GID2"
+        })));
+
+        auto *tabs = itemNamed(content, "tabs");
+        QVERIFY(tabs);
+
+        // Waiting: direct buttons use job for ytjob and detail for the rest.
+        tabs->setProperty("currentIndex", 1);
+        QTest::qWait(150);
+        window->grabWindow();
+        before = readActions().size();
+        for (int row = 0; row < 4; ++row) {
+            QVERIFY(clickNth("queueRetryDirect", row));
+            QVERIFY(clickNth("queueClearDirect", row));
+        }
+        QCOMPARE(sorted(readActions().mid(before)), sorted(QStringList({
+            "--json retry ytjob /tmp/job_x", "--json clear ytjob /tmp/job_x",
+            "--json retry aria2 GID3", "--json clear aria2 GID3",
+            "--json retry error GID4", "--json clear error GID4",
+            "--json retry canceled https://example.org/canceled.iso",
+            "--json clear canceled https://example.org/canceled.iso"
+        })));
+
+        // Waiting: row checkboxes and filter-aware Select all.
+        QVERIFY(clickNth("queueRowCheck", 0));
+        QCOMPARE(root->property("selectedQueue").toMap().size(), 1);
+        QVERIFY(clickNth("queueRowCheck", 0));
+        QCOMPARE(root->property("selectedQueue").toMap().size(), 0);
+        search->setProperty("text", "paused.iso");
+        QVERIFY(QMetaObject::invokeMethod(root, "rebuildViews"));
+        QTest::qWait(50);
+        QCOMPARE(root->property("shownQueue").toList().size(), 1);
+        QVERIFY(clickNth("selectAllButton", 0));
+        QCOMPARE(root->property("selectedQueue").toMap().size(), 1);
+        QVERIFY(clickNth("clearSelectionButton", 0));
+        search->setProperty("text", "");
+        QVERIFY(QMetaObject::invokeMethod(root, "rebuildViews"));
+        QTest::qWait(50);
+        QCOMPARE(root->property("shownQueue").toList().size(), 4);
+
+        // Waiting: batch buttons for every selected row.
+        before = readActions().size();
+        QVERIFY(clickNth("selectAllButton", 0));
+        QCOMPARE(root->property("selectedQueue").toMap().size(), 4);
+        QVERIFY(clickNth("queueRetrySelected", 0));
+        QVERIFY(clickNth("queueClearSelected", 0));
+        QVERIFY(clickNth("clearSelectionButton", 0));
+        QCOMPARE(root->property("selectedQueue").toMap().size(), 0);
+        QCOMPARE(sorted(readActions().mid(before)), sorted(QStringList({
+            "--json retry ytjob /tmp/job_x", "--json clear ytjob /tmp/job_x",
+            "--json retry aria2 GID3", "--json clear aria2 GID3",
+            "--json retry error GID4", "--json clear error GID4",
+            "--json retry canceled https://example.org/canceled.iso",
+            "--json clear canceled https://example.org/canceled.iso"
+        })));
+
+        // History: direct and batch deletion pass the exact log line.
+        tabs->setProperty("currentIndex", 2);
+        QTest::qWait(150);
+        window->grabWindow();
+        before = readActions().size();
+        for (int row = 0; row < 2; ++row)
+            QVERIFY(clickNth("historyClearDirect", row));
+        QVERIFY(clickNth("historyRowCheck", 0));
+        QCOMPARE(root->property("selectedHistory").toMap().size(), 1);
+        QVERIFY(clickNth("historyRowCheck", 0));
+        QCOMPARE(root->property("selectedHistory").toMap().size(), 0);
+        search->setProperty("text", "12:00:00");
+        QVERIFY(QMetaObject::invokeMethod(root, "rebuildViews"));
+        QTest::qWait(50);
+        QCOMPARE(root->property("shownHistory").toList().size(), 1);
+        QVERIFY(clickNth("selectAllButton", 0));
+        QCOMPARE(root->property("selectedHistory").toMap().size(), 1);
+        QVERIFY(clickNth("clearSelectionButton", 0));
+        search->setProperty("text", "");
+        QVERIFY(QMetaObject::invokeMethod(root, "rebuildViews"));
+        QTest::qWait(50);
+        QCOMPARE(root->property("shownHistory").toList().size(), 2);
+        QVERIFY(clickNth("selectAllButton", 0));
+        QCOMPARE(root->property("selectedHistory").toMap().size(), 2);
+        QVERIFY(clickNth("historyClearSelected", 0));
+        QVERIFY(clickNth("clearSelectionButton", 0));
+        QCOMPARE(root->property("selectedHistory").toMap().size(), 0);
+        QCOMPARE(sorted(readActions().mid(before)), sorted(QStringList({
+            "--json history_clear 2026-11-18 12:00:00 | https://example.org/a",
+            "--json history_clear 2026-11-18 12:01:00 | https://example.org/b",
+            "--json history_clear 2026-11-18 12:00:00 | https://example.org/a",
+            "--json history_clear 2026-11-18 12:01:00 | https://example.org/b"
+        })));
+
+        // Completed: direct and batch deletion pass the exact log line.
+        tabs->setProperty("currentIndex", 3);
+        QTest::qWait(150);
+        window->grabWindow();
+        before = readActions().size();
+        for (int row = 0; row < 2; ++row)
+            QVERIFY(clickNth("completedClearDirect", row));
+        QVERIFY(clickNth("completedRowCheck", 0));
+        QCOMPARE(root->property("selectedCompleted").toMap().size(), 1);
+        QVERIFY(clickNth("completedRowCheck", 0));
+        QCOMPARE(root->property("selectedCompleted").toMap().size(), 0);
+        search->setProperty("text", "Video Processed");
+        QVERIFY(QMetaObject::invokeMethod(root, "rebuildViews"));
+        QTest::qWait(50);
+        QCOMPARE(root->property("shownCompleted").toList().size(), 1);
+        QVERIFY(clickNth("selectAllButton", 0));
+        QCOMPARE(root->property("selectedCompleted").toMap().size(), 1);
+        QVERIFY(clickNth("clearSelectionButton", 0));
+        search->setProperty("text", "");
+        QVERIFY(QMetaObject::invokeMethod(root, "rebuildViews"));
+        QTest::qWait(50);
+        QCOMPARE(root->property("shownCompleted").toList().size(), 2);
+        QVERIFY(clickNth("selectAllButton", 0));
+        QCOMPARE(root->property("selectedCompleted").toMap().size(), 2);
+        QVERIFY(clickNth("completedClearSelected", 0));
+        QVERIFY(clickNth("clearSelectionButton", 0));
+        QCOMPARE(root->property("selectedCompleted").toMap().size(), 0);
+        QCOMPARE(sorted(readActions().mid(before)), sorted(QStringList({
+            "--json completed_clear 2026-11-18 12:02:00 | [YT-DLP] Video Processed",
+            "--json completed_clear 2026-11-18 12:03:00 | https://example.org/c",
+            "--json completed_clear 2026-11-18 12:02:00 | [YT-DLP] Video Processed",
+            "--json completed_clear 2026-11-18 12:03:00 | https://example.org/c"
+        })));
+
         qunsetenv("OMA_QDL_SCRIPT");
     }
 

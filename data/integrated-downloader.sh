@@ -479,7 +479,26 @@ json_task_from_yt_dir() {
     fi
 
     [[ "$pct" =~ ^[0-9]+([.][0-9]+)?$ ]] || pct=0
-    if [[ -n "$name" ]]; then
+
+    # Derive a readable name from the URL while metadata is still pending.
+    # For YouTube links use the video id; for everything else the final path
+    # segment (minus query strings) is usually the file name.
+    if [[ -z "$name" ]]; then
+        local url
+        url=$(cat "$d/url.txt" 2>/dev/null | head -n 1)
+        if [[ -n "$url" ]]; then
+            if [[ "$url" =~ [\?\&]v=([a-zA-Z0-9_-]+) ]]; then
+                name="youtube: ${BASH_REMATCH[1]}"
+            elif [[ "$url" =~ youtu\.be/([a-zA-Z0-9_-]+) ]]; then
+                name="youtube: ${BASH_REMATCH[1]}"
+            else
+                name=$(printf '%s' "${url%%\?*}" | awk -F/ '{print $NF}')
+                [[ -z "$name" ]] && name="$url"
+            fi
+        fi
+    fi
+
+    if [[ -n "$name" && "$name" != "Waiting for metadata…" ]]; then
         info="Downloading"
     else
         name="Waiting for metadata…"
@@ -498,12 +517,13 @@ json_active() {
     resp=$(curl -s --connect-timeout 1 -d '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.tellActive", "params":["token:'"$RPC_SECRET"'"]}' "http://localhost:$RPC_PORT/jsonrpc")
     aria=$(echo "$resp" | jq -c '[.result // [] | .[]? |
         (if ((.totalLength | tonumber) > 0) then (((.completedLength | tonumber) / (.totalLength | tonumber) * 100)) else 0 end) as $progress |
-        (if ((.files[0].path // "") != "") or ((.bittorrent.info.name // "") != "") then "Downloading" else "Waiting for metadata…" end) as $info |
+        (if ((.files[0].path // "") != "") or ((.bittorrent.info.name // "") != "") or ((.files[0].uris[0].uri // "") != "") then "Downloading" else "Waiting for metadata…" end) as $info |
         {
             id: .gid,
             kind: "aria2",
             name: (if (.files[0].path // "") != "" then (.files[0].path | split("/") | last)
                    elif (.bittorrent.info.name // "") != "" then .bittorrent.info.name
+                   elif (.files[0].uris[0].uri // "") != "" then (.files[0].uris[0].uri | split("?")[0] | split("/") | last)
                    else "Waiting for metadata…" end),
             progress: $progress,
             speed: (((.downloadSpeed | tonumber) / 1024) | floor),
@@ -533,14 +553,19 @@ json_active() {
 
 json_incomplete() {
     local paused failed line d u canceled=() jobs=() canceled_json='[]' jobs_json='[]'
-    paused=$(curl -s --connect-timeout 1 -d '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.tellWaiting", "params":["token:'"$RPC_SECRET"'", 0, 100]}' "http://localhost:$RPC_PORT/jsonrpc" | jq -c '[.result // [] | .[]? | select(.status == "paused") | {id: .gid, kind: "aria2", label: (if (.files[0]?.path // "") != "" then (.files[0].path | split("/") | last) else "Unknown" end), detail: .gid}]')
-    failed=$(curl -s --connect-timeout 1 -d '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.tellStopped", "params":["token:'"$RPC_SECRET"'", 0, 100]}' "http://localhost:$RPC_PORT/jsonrpc" | jq -c '[.result // [] | .[]? | select((.errorCode | tonumber) != 0) | {id: .gid, kind: "error", label: (if (.files[0]?.path // "") != "" then (.files[0].path | split("/") | last) else "Unknown" end), detail: .gid}]')
+    paused=$(curl -s --connect-timeout 1 -d '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.tellWaiting", "params":["token:'"$RPC_SECRET"'", 0, 100]}' "http://localhost:$RPC_PORT/jsonrpc" | jq -c '[.result // [] | .[]? | select(.status == "paused") | {id: .gid, kind: "aria2", label: (if (.files[0].path // "") != "" then (.files[0].path | split("/") | last) elif (.files[0].uris[0].uri // "") != "" then (.files[0].uris[0].uri | split("?")[0] | split("/") | last) else "Unknown" end), detail: .gid}]')
+    failed=$(curl -s --connect-timeout 1 -d '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.tellStopped", "params":["token:'"$RPC_SECRET"'", 0, 100]}' "http://localhost:$RPC_PORT/jsonrpc" | jq -c '[.result // [] | .[]? | select((.errorCode | tonumber) != 0) | {id: .gid, kind: "error", label: (if (.files[0].path // "") != "" then (.files[0].path | split("/") | last) elif (.files[0].uris[0].uri // "") != "" then (.files[0].uris[0].uri | split("?")[0] | split("/") | last) else "Unknown" end), detail: .gid}]')
     [[ -z "$paused" ]] && paused='[]'
     [[ -z "$failed" ]] && failed='[]'
 
     while IFS= read -r line; do
         [[ -z "$line" ]] && continue
-        canceled+=("$(jq -n --arg label "$line" --arg detail "$line" '{id: "canceled", kind: "canceled", label: $label, detail: $detail}')")
+        # Show a short, readable name while keeping the full URL as the action value.
+        local short
+        short=$(printf '%s' "${line%%\?*}" | awk -F/ '{print $NF}')
+        [[ -z "$short" ]] && short="$line"
+        [[ ${#short} -gt 60 ]] && short="${short:0:57}…"
+        canceled+=("$(jq -n --arg label "$short" --arg detail "$line" '{id: "canceled", kind: "canceled", label: $label, detail: $detail}')")
     done < "$CANCELED_FILE"
 
     shopt -s nullglob
@@ -548,7 +573,23 @@ json_incomplete() {
         [[ -d "$d" ]] || continue
         get_ytdlp_pid "$d" > /dev/null && continue
         u=$(cat "$d/url.txt" 2>/dev/null)
-        jobs+=("$(jq -n --arg label "$(basename "$d")" --arg detail "$u" --arg job "$d" '{id: "ytjob", kind: "ytjob", label: $label, detail: $detail, job: $job}')")
+        # Prefer a media name from the log over the opaque job folder name.
+        local label=""
+        if [[ -f "$d/progress.log" ]]; then
+            label=$(grep -E 'Destination:|Merging formats into' "$d/progress.log" | tail -n 1 \
+                    | sed -E 's/^.*(Destination:|Merging formats into) //; s/^"//; s/"$//')
+            [[ -n "$label" ]] && label=$(basename "$label")
+        fi
+        if [[ -z "$label" && -n "$u" ]]; then
+            if [[ "$u" =~ youtube\.com/watch[\?\&]v=([a-zA-Z0-9_-]+) || "$u" =~ youtu\.be/([a-zA-Z0-9_-]+) ]]; then
+                label="youtube: ${BASH_REMATCH[1]}"
+            else
+                label=$(printf '%s' "${u%%\?*}" | awk -F/ '{print $NF}')
+            fi
+        fi
+        [[ -z "$label" ]] && label=$(basename "$d")
+        [[ ${#label} -gt 60 ]] && label="${label:0:57}…"
+        jobs+=("$(jq -n --arg label "$label" --arg detail "$u" --arg job "$d" '{id: "ytjob", kind: "ytjob", label: $label, detail: $detail, job: $job}')")
     done
     shopt -u nullglob
 

@@ -516,6 +516,7 @@ ApplicationWindow {
 
                 TextField {
                     id: searchField
+                    objectName: "searchField"
                     Layout.fillWidth: true
                     placeholderText: qsTr("Filter this list…")
                     selectByMouse: true
@@ -524,11 +525,13 @@ ApplicationWindow {
                     Material.roundedScale: Math.min(4, theme.radius)
                 }
                 Button {
+                    objectName: "selectAllButton"
                     text: qsTr("Select all")
                     onClicked: win.selectAll()
                     Material.roundedScale: Math.min(4, theme.radius)
                 }
                 Button {
+                    objectName: "clearSelectionButton"
                     text: qsTr("Clear selection")
                     onClicked: win.clearSelection()
                     enabled: win.selectedKeys(win[currentMapName()]).length > 0
@@ -563,18 +566,21 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             spacing: 8
                             Button {
+                                objectName: "activePauseSelected"
                                 text: qsTr("Pause selected")
                                 enabled: win.selectedActiveIds().length > 0
                                 onClicked: backend.pauseMany(win.selectedActiveIds())
                                 Material.roundedScale: Math.min(4, theme.radius)
                             }
                             Button {
+                                objectName: "activeResumeSelected"
                                 text: qsTr("Resume selected")
                                 enabled: win.selectedActiveIds().length > 0
                                 onClicked: backend.resumeMany(win.selectedActiveIds())
                                 Material.roundedScale: Math.min(4, theme.radius)
                             }
                             Button {
+                                objectName: "activeCancelSelected"
                                 text: qsTr("Cancel selected")
                                 enabled: win.selectedActiveIds().length > 0
                                 onClicked: backend.cancelMany(win.selectedActiveIds())
@@ -589,6 +595,7 @@ ApplicationWindow {
 
                         ListView {
                             id: activeList
+                            objectName: "activeList"
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             clip: true
@@ -599,7 +606,7 @@ ApplicationWindow {
                             delegate: Item {
                                 width: ListView.view.width
                                 height: 126
-                                property bool selected: win.isSelected("selectedActive", win.keyActive(model))
+                                property bool selected: win.isSelected("selectedActive", win.keyActive(modelData))
 
                                 Rectangle {
                                     anchors.fill: parent
@@ -612,16 +619,17 @@ ApplicationWindow {
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: win.toggle("selectedActive", win.keyActive(model))
+                                    onClicked: win.toggle("selectedActive", win.keyActive(modelData))
                                 }
 
                                 CheckBox {
+                                    objectName: "activeRowCheck"
                                     z: 1
                                     anchors.left: parent.left
                                     anchors.leftMargin: 8
                                     anchors.verticalCenter: parent.verticalCenter
                                     checked: parent.selected
-                                    onClicked: win.toggle("selectedActive", win.keyActive(model))
+                                    onClicked: win.toggle("selectedActive", win.keyActive(modelData))
                                 }
 
                                 ColumnLayout {
@@ -637,17 +645,19 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         Label {
                                             Layout.fillWidth: true
-                                            text: model.name || qsTr("Waiting for metadata…")
+                                            objectName: "activeNameLabel"
+                                            text: modelData.name || qsTr("Waiting for metadata…")
                                             elide: Text.ElideRight
                                             font.bold: true
                                         }
                                         Label {
-                                            text: model.kind === "yt" ? "yt-dlp" : "aria2"
+                                            text: modelData.kind === "yt" ? "yt-dlp" : "aria2"
                                             color: theme.accent
                                             font.pixelSize: 11
                                         }
                                         Label {
-                                            text: Math.round(Number(model.progress || 0)) + "%"
+                                            objectName: "activeProgressLabel"
+                                            text: Math.round(Number(modelData.progress || 0)) + "%"
                                             font.pixelSize: 11
                                             color: "#aaa"
                                         }
@@ -657,8 +667,8 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         from: 0
                                         to: 100
-                                        value: Math.min(100, Math.max(0, Number(model.progress || 0)))
-                                        indeterminate: Number(model.total || 0) <= 0 && Number(model.progress || 0) <= 0
+                                        value: Math.min(100, Math.max(0, Number(modelData.progress || 0)))
+                                        indeterminate: Number(modelData.total || 0) <= 0 && Number(modelData.progress || 0) <= 0
                                         Material.accent: theme.accent
                                         Behavior on value { NumberAnimation { duration: 200 } }
                                     }
@@ -667,24 +677,27 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         Label {
                                             Layout.fillWidth: true
-                                            text: win.taskState(model) + " · " + win.taskDetail(model)
+                                            text: win.taskState(modelData) + " · " + win.taskDetail(modelData)
                                             elide: Text.ElideRight
-                                            color: model.error ? "#ff8888" : "#aaa"
+                                            color: modelData.error ? "#ff8888" : "#aaa"
                                             font.pixelSize: 11
                                         }
                                         Button {
+                                            objectName: "activePauseDirect"
                                             text: qsTr("Pause")
-                                            onClicked: backend.pause(model.id)
+                                            onClicked: backend.pause(modelData.id)
                                             Material.roundedScale: Math.min(4, theme.radius)
                                         }
                                         Button {
+                                            objectName: "activeResumeDirect"
                                             text: qsTr("Resume")
-                                            onClicked: backend.resume(model.id)
+                                            onClicked: backend.resume(modelData.id)
                                             Material.roundedScale: Math.min(4, theme.radius)
                                         }
                                         Button {
+                                            objectName: "activeCancelDirect"
                                             text: qsTr("Cancel")
-                                            onClicked: backend.cancel(model.id)
+                                            onClicked: backend.cancel(modelData.id)
                                             Material.roundedScale: Math.min(4, theme.radius)
                                         }
                                     }
@@ -711,6 +724,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             spacing: 8
                             Button {
+                                objectName: "queueRetrySelected"
                                 text: qsTr("Retry selected")
                                 enabled: win.selectedQueueParts().kinds.length > 0
                                 onClicked: {
@@ -720,6 +734,7 @@ ApplicationWindow {
                                 Material.roundedScale: Math.min(4, theme.radius)
                             }
                             Button {
+                                objectName: "queueClearSelected"
                                 text: qsTr("Clear selected")
                                 enabled: win.selectedQueueParts().kinds.length > 0
                                 onClicked: {
@@ -737,6 +752,7 @@ ApplicationWindow {
 
                         ListView {
                             id: queueList
+                            objectName: "queueList"
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             clip: true
@@ -747,7 +763,7 @@ ApplicationWindow {
                             delegate: Item {
                                 width: ListView.view.width
                                 height: 88
-                                property bool selected: win.isSelected("selectedQueue", win.keyQueue(model))
+                                property bool selected: win.isSelected("selectedQueue", win.keyQueue(modelData))
 
                                 Rectangle {
                                     anchors.fill: parent
@@ -760,16 +776,17 @@ ApplicationWindow {
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: win.toggle("selectedQueue", win.keyQueue(model))
+                                    onClicked: win.toggle("selectedQueue", win.keyQueue(modelData))
                                 }
 
                                 CheckBox {
+                                    objectName: "queueRowCheck"
                                     z: 1
                                     anchors.left: parent.left
                                     anchors.leftMargin: 8
                                     anchors.verticalCenter: parent.verticalCenter
                                     checked: parent.selected
-                                    onClicked: win.toggle("selectedQueue", win.keyQueue(model))
+                                    onClicked: win.toggle("selectedQueue", win.keyQueue(modelData))
                                 }
 
                                 RowLayout {
@@ -784,28 +801,31 @@ ApplicationWindow {
                                         spacing: 2
                                         Label {
                                             Layout.fillWidth: true
-                                            text: win.queueTitle(model)
+                                            objectName: "queueTitleLabel"
+                                            text: win.queueTitle(modelData)
                                             elide: Text.ElideRight
                                             font.bold: true
-                                            color: model.kind === "error" ? "#ff8888" :
-                                                   model.kind === "canceled" ? "#888" : theme.accent
+                                            color: modelData.kind === "error" ? "#ff8888" :
+                                                   modelData.kind === "canceled" ? "#888" : theme.accent
                                         }
                                         Label {
                                             Layout.fillWidth: true
-                                            text: win.queueDetail(model)
+                                            text: win.queueDetail(modelData)
                                             elide: Text.ElideRight
                                             color: "#888"
                                             font.pixelSize: 11
                                         }
                                     }
                                     Button {
+                                        objectName: "queueRetryDirect"
                                         text: qsTr("Retry")
-                                        onClicked: backend.retry(model.kind, win.queueValue(model))
+                                        onClicked: backend.retry(modelData.kind, win.queueValue(modelData))
                                         Material.roundedScale: Math.min(4, theme.radius)
                                     }
                                     Button {
+                                        objectName: "queueClearDirect"
                                         text: qsTr("Clear")
-                                        onClicked: backend.clearItem(model.kind, win.queueValue(model))
+                                        onClicked: backend.clearItem(modelData.kind, win.queueValue(modelData))
                                         Material.roundedScale: Math.min(4, theme.radius)
                                     }
                                 }
@@ -830,6 +850,7 @@ ApplicationWindow {
                         RowLayout {
                             Layout.fillWidth: true
                             Button {
+                                objectName: "historyClearSelected"
                                 text: qsTr("Clear selected")
                                 enabled: win.selectedTexts(backend.history, win.selectedHistory).length > 0
                                 onClicked: backend.clearHistory(win.selectedTexts(backend.history, win.selectedHistory))
@@ -844,6 +865,7 @@ ApplicationWindow {
 
                         ListView {
                             id: historyList
+                            objectName: "historyList"
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             clip: true
@@ -854,7 +876,7 @@ ApplicationWindow {
                             delegate: Item {
                                 width: ListView.view.width
                                 height: 56
-                                property bool selected: win.isSelected("selectedHistory", win.keyText(model))
+                                property bool selected: win.isSelected("selectedHistory", win.keyText(modelData))
 
                                 Rectangle {
                                     anchors.fill: parent
@@ -867,7 +889,7 @@ ApplicationWindow {
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: win.toggle("selectedHistory", win.keyText(model))
+                                    onClicked: win.toggle("selectedHistory", win.keyText(modelData))
                                 }
 
                                 RowLayout {
@@ -877,20 +899,23 @@ ApplicationWindow {
                                     anchors.rightMargin: 8
                                     spacing: 6
                                     CheckBox {
-                                        checked: win.isSelected("selectedHistory", win.keyText(model))
-                                        onClicked: win.toggle("selectedHistory", win.keyText(model))
+                                        objectName: "historyRowCheck"
+                                        checked: win.isSelected("selectedHistory", win.keyText(modelData))
+                                        onClicked: win.toggle("selectedHistory", win.keyText(modelData))
                                     }
                                     Label {
                                         Layout.fillWidth: true
                                         elide: Text.ElideRight
-                                        text: model.text || ""
-                                        color: win.isSelected("selectedHistory", win.keyText(model)) ? "#fff" : "#bbb"
+                                        objectName: "historyTextLabel"
+                                        text: modelData.text || ""
+                                        color: win.isSelected("selectedHistory", win.keyText(modelData)) ? "#fff" : "#bbb"
                                         font.family: "monospace"
                                         font.pixelSize: 12
                                     }
                                     Button {
+                                        objectName: "historyClearDirect"
                                         text: qsTr("Clear")
-                                        onClicked: backend.clearHistory([win.keyText(model)])
+                                        onClicked: backend.clearHistory([win.keyText(modelData)])
                                         Material.roundedScale: Math.min(4, theme.radius)
                                     }
                                 }
@@ -915,6 +940,7 @@ ApplicationWindow {
                         RowLayout {
                             Layout.fillWidth: true
                             Button {
+                                objectName: "completedClearSelected"
                                 text: qsTr("Clear selected")
                                 enabled: win.selectedTexts(backend.completed, win.selectedCompleted).length > 0
                                 onClicked: backend.clearCompleted(win.selectedTexts(backend.completed, win.selectedCompleted))
@@ -929,6 +955,7 @@ ApplicationWindow {
 
                         ListView {
                             id: completedList
+                            objectName: "completedList"
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             clip: true
@@ -939,7 +966,7 @@ ApplicationWindow {
                             delegate: Item {
                                 width: ListView.view.width
                                 height: 56
-                                property bool selected: win.isSelected("selectedCompleted", win.keyText(model))
+                                property bool selected: win.isSelected("selectedCompleted", win.keyText(modelData))
 
                                 Rectangle {
                                     anchors.fill: parent
@@ -952,7 +979,7 @@ ApplicationWindow {
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: win.toggle("selectedCompleted", win.keyText(model))
+                                    onClicked: win.toggle("selectedCompleted", win.keyText(modelData))
                                 }
 
                                 RowLayout {
@@ -962,20 +989,23 @@ ApplicationWindow {
                                     anchors.rightMargin: 8
                                     spacing: 6
                                     CheckBox {
-                                        checked: win.isSelected("selectedCompleted", win.keyText(model))
-                                        onClicked: win.toggle("selectedCompleted", win.keyText(model))
+                                        objectName: "completedRowCheck"
+                                        checked: win.isSelected("selectedCompleted", win.keyText(modelData))
+                                        onClicked: win.toggle("selectedCompleted", win.keyText(modelData))
                                     }
                                     Label {
                                         Layout.fillWidth: true
                                         elide: Text.ElideRight
-                                        text: model.text || ""
-                                        color: win.isSelected("selectedCompleted", win.keyText(model)) ? "#fff" : "#bbb"
+                                        objectName: "completedTextLabel"
+                                        text: modelData.text || ""
+                                        color: win.isSelected("selectedCompleted", win.keyText(modelData)) ? "#fff" : "#bbb"
                                         font.family: "monospace"
                                         font.pixelSize: 12
                                     }
                                     Button {
+                                        objectName: "completedClearDirect"
                                         text: qsTr("Clear")
-                                        onClicked: backend.clearCompleted([win.keyText(model)])
+                                        onClicked: backend.clearCompleted([win.keyText(modelData)])
                                         Material.roundedScale: Math.min(4, theme.radius)
                                     }
                                 }
@@ -1048,6 +1078,7 @@ ApplicationWindow {
                     Label { text: qsTr("Video format") }
                     ComboBox {
                         id: videoCombo
+                        objectName: "videoCombo"
                         Layout.fillWidth: true
                         model: videoFormats
                         textRole: "label"
@@ -1058,6 +1089,7 @@ ApplicationWindow {
                     Label { text: qsTr("Audio format") }
                     ComboBox {
                         id: audioCombo
+                        objectName: "audioCombo"
                         Layout.fillWidth: true
                         model: audioFormats
                         textRole: "label"
