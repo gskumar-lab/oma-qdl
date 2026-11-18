@@ -1,0 +1,20 @@
+{
+  "%n active": { "one": "%n aktiv", "other": "%n aktive" },
+  "%n waiting": { "one": "%n wartend", "other": "%n wartende" },
+  "Add": "Hinzufügen",
+  "Media": "Medien",
+  "Apply": "Anwenden",
+  "Refresh": "Aktualisieren",
+  "Active": "Aktiv",
+  "Incomplete": "Unvollständig",
+  "History": "Verlauf",
+  "Retry": "Erneut versuchen",
+  "Clear": "Löschen",
+  "Pause": "Pause",
+  "Resume": "Fortsetzen",
+  "Cancel": "Abbrechen",
+  "Shortcuts": "Tastenkürzel",
+  "No active downloads": "Keine aktiven Downloads",
+  "Nothing waiting": "Nichts wartet",
+  "No history yet": "Noch kein Verlauf"
+}

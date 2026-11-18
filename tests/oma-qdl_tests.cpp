@@ -1,0 +1,145 @@
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include "backend.h"
+#include "theme.h"
+#include "translator.h"
+
+class OmaQdlTests : public QObject {
+    Q_OBJECT
+
+private slots:
+    void backendReadsTheHeadlessApi()
+    {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        const QString body = R"sh(#!/bin/sh
+case "$2" in
+  active) echo '{"ok":true,"data":[{"id":"GID1","kind":"aria2","name":"movie.mkv","progress":42,"speed":100,"eta":"1m"}]}' ;;
+  queue) echo '{"ok":true,"data":[{"id":"ytjob","kind":"ytjob","label":"job_x","detail":"url","job":"/tmp/job_x"}]}' ;;
+  limit) echo '{"ok":true,"data":{"limit":"2M"}}' ;;
+  history) echo '{"ok":true,"data":[{"text":"a past download"}]}' ;;
+  *) echo '{"ok":true}' ;;
+esac
+)sh";
+        QVERIFY(write(script, body.toUtf8()));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+
+        Backend backend;
+        QCOMPARE(backend.active().size(), 1);
+        QCOMPARE(backend.queue().size(), 1);
+        QCOMPARE(backend.history().size(), 1);
+        QCOMPARE(backend.speedLimit(), QString("2M"));
+
+        backend.add("https://example.com/file.iso");
+        QCOMPARE(backend.status(), QString("Download queued"));
+        qunsetenv("OMA_QDL_SCRIPT");
+    }
+
+    void backendShowsErrorsInTheWindow()
+    {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        const QString body = R"sh(#!/bin/sh
+if [ "$2" = "pause" ]; then echo 'boom' >&2; exit 1; fi
+case "$2" in
+  active|queue|history) echo '{"ok":true,"data":[]}' ;;
+  limit) echo '{"ok":true,"data":{"limit":"0"}}' ;;
+  *) echo '{"ok":true}' ;;
+esac
+)sh";
+        QVERIFY(write(script, body.toUtf8()));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+
+        Backend backend;
+        backend.pause("GID1");
+        QCOMPARE(backend.status(), QString("Error: boom"));
+        qunsetenv("OMA_QDL_SCRIPT");
+    }
+
+    void themeFallsBack()
+    {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QCOMPARE(theme.accent(), QString("#FFD60A"));
+        QCOMPARE(theme.accentForeground(), QString("black"));
+    }
+
+    void themeReadsAccent()
+    {
+        QTemporaryDir dir;
+        QDir(dir.path()).mkpath("theme");
+        QVERIFY(write(dir.path() + "/theme/colors.toml", "accent = \"#112233\"\n"));
+
+        Theme theme(dir.path());
+        QCOMPARE(theme.accent(), QString("#112233"));
+        QCOMPARE(theme.accentForeground(), QString("white"));
+    }
+
+    void themeFollowsHyprlandRounding()
+    {
+        QTemporaryDir dir;
+        const QString response = dir.filePath("response.json"), command = dir.filePath("hyprctl");
+        auto writeCommand = [&] {
+            return write(command, "#!/bin/sh\ncat '" + response.toUtf8() + "'\n");
+        };
+        QVERIFY(writeCommand());
+        QVERIFY(QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QVERIFY(write(response, "{\"int\":0}"));
+
+        Theme theme(dir.path(), nullptr, command);
+        QCOMPARE(theme.radius(), 0);
+        QVERIFY(write(response, "{\"int\":6}"));
+        QTRY_COMPARE(theme.radius(), 6);
+    }
+
+    void translatorFallsBackToEnglish()
+    {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language", dir.path());
+        QCOMPARE(translator.language(), QString("en"));
+        QVERIFY(translator.translate("Main", "Save").isNull());
+    }
+
+    void translatorFollowsTheLanguageFile()
+    {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/language", "pt-BR\n"));
+        QVERIFY(write(dir.path() + "/pt.json", R"({"Save": "Guardar", "Open": "Abrir"})"));
+        QVERIFY(write(dir.path() + "/pt-BR.json", R"({"Save": "Salvar"})"));
+
+        Translator translator(dir.path() + "/language", dir.path());
+        QCOMPARE(translator.language(), QString("pt-BR"));
+        QCOMPARE(translator.translate("Main", "Save"), QString("Salvar"));
+        QCOMPARE(translator.translate("Main", "Open"), QString("Abrir"));
+        QVERIFY(translator.translate("Main", "Quit").isNull());
+    }
+
+    void translatorPicksPluralForms()
+    {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/language", "ru\n"));
+        QVERIFY(write(dir.path() + "/en.json", R"({"%n active": {"one": "%n active", "other": "%n active"}})"));
+        QVERIFY(write(dir.path() + "/ru.json", R"({"%n active": {"one": "%n активен", "few": "%n активных", "many": "%n активных", "other": "%n активна"}})"));
+
+        Translator translator(dir.path() + "/language", dir.path());
+        QCOMPARE(translator.translate("Main", "%n active", nullptr, 21), QString("%n активен"));
+        QCOMPARE(translator.translate("Main", "%n active", nullptr, 22), QString("%n активных"));
+        QCOMPARE(Translator::pluralCategory("ar", 11), QString("many"));
+        QCOMPARE(Translator::pluralCategory("ja", 1), QString("other"));
+    }
+
+private:
+    static bool write(const QString &path, const QByteArray &contents)
+    {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size();
+    }
+};
+
+QTEST_MAIN(OmaQdlTests)
+#include "oma-qdl_tests.moc"

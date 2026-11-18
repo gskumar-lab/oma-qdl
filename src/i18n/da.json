@@ -1,0 +1,20 @@
+{
+  "%n active": { "one": "%n aktiv", "other": "%n aktive" },
+  "%n waiting": { "one": "%n venter", "other": "%n venter" },
+  "Add": "Tilføj",
+  "Media": "Medie",
+  "Apply": "Anvend",
+  "Refresh": "Opdater",
+  "Active": "Aktive",
+  "Incomplete": "Ufuldstændige",
+  "History": "Historik",
+  "Retry": "Prøv igen",
+  "Clear": "Ryd",
+  "Pause": "Pause",
+  "Resume": "Fortsæt",
+  "Cancel": "Annuller",
+  "Shortcuts": "Genveje",
+  "No active downloads": "Ingen aktive downloads",
+  "Nothing waiting": "Intet afventer",
+  "No history yet": "Ingen historik endnu"
+}

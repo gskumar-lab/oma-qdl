@@ -1,0 +1,64 @@
+#pragma once
+
+#include <QJsonObject>
+#include <QJsonValue>
+#include <QObject>
+#include <QVariantList>
+
+// Owns all state and work. The shell script does the actual downloading;
+// this class only drives its headless JSON API and exposes the results to QML.
+class Backend : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QVariantList active READ active NOTIFY activeChanged)
+    Q_PROPERTY(QVariantList queue READ queue NOTIFY queueChanged)
+    Q_PROPERTY(QVariantList history READ history NOTIFY historyChanged)
+    Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(QString speedLimit READ speedLimit NOTIFY speedLimitChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(QString scriptPath READ scriptPath CONSTANT)
+
+public:
+    explicit Backend(QObject *parent = nullptr);
+
+    QVariantList active() const { return m_active; }
+    QVariantList queue() const { return m_queue; }
+    QVariantList history() const { return m_history; }
+    QString status() const { return m_status; }
+    QString speedLimit() const { return m_speedLimit; }
+    bool busy() const { return m_busy; }
+    QString scriptPath() const;
+
+    // Full JSON envelope, used by the command-line interface.
+    QJsonObject command(const QStringList &args, QString *error = nullptr);
+
+    Q_INVOKABLE void refresh();
+    Q_INVOKABLE void add(const QString &url);
+    Q_INVOKABLE void addMedia(const QString &url);
+    Q_INVOKABLE void pause(const QString &id);
+    Q_INVOKABLE void resume(const QString &id);
+    Q_INVOKABLE void cancel(const QString &id);
+    Q_INVOKABLE void retry(const QString &kind, const QString &value);
+    Q_INVOKABLE void clearItem(const QString &kind, const QString &value);
+    Q_INVOKABLE void setSpeedLimit(const QString &value);
+
+signals:
+    void activeChanged();
+    void queueChanged();
+    void historyChanged();
+    void statusChanged();
+    void speedLimitChanged();
+    void busyChanged();
+
+private:
+    QJsonValue data(const QStringList &args, QString *error);
+    void runAction(const QStringList &args, const QString &message);
+    void setStatus(const QString &message);
+    void setBusy(bool busy);
+
+    QVariantList m_active;
+    QVariantList m_queue;
+    QVariantList m_history;
+    QString m_status;
+    QString m_speedLimit = "0";
+    bool m_busy = false;
+};

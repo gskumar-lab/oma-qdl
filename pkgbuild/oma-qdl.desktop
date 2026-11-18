@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=oma-qdl
+Comment=Manage downloads from the desktop
+Name[da]=oma-qdl
+Comment[da]=Administrer downloads fra skrivebordet
+Name[de]=oma-qdl
+Comment[de]=Downloads vom Desktop verwalten
+Exec=oma-qdl open
+Icon=oma-qdl
+Terminal=false
+Categories=Utility;Network;
+StartupWMClass=oma-qdl

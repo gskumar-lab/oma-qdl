@@ -1,0 +1,24 @@
+pkgname=oma-qdl
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='A small desktop window for the Quick Downloader script'
+arch=('x86_64' 'aarch64')
+license=('MIT')
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'aria2' 'fzf' 'curl' 'jq' 'yt-dlp' 'ffmpeg' 'libnotify')
+makedepends=('gcc' 'make')
+source=()
+sha256sums=()
+
+build() {
+  cd "$startdir/.."
+  ./bin/build
+}
+
+package() {
+  cd "$startdir/.."
+  install -Dm755 build/oma-qdl "$pkgdir/usr/bin/oma-qdl"
+  install -Dm755 data/integrated-downloader.sh "$pkgdir/usr/share/oma-qdl/integrated-downloader.sh"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 pkgbuild/oma-qdl.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/oma-qdl.svg"
+  install -Dm644 pkgbuild/oma-qdl.desktop "$pkgdir/usr/share/applications/oma-qdl.desktop"
+}

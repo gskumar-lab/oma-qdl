@@ -1,0 +1,20 @@
+{
+  "%n active": { "one": "%n active", "other": "%n active" },
+  "%n waiting": { "one": "%n waiting", "other": "%n waiting" },
+  "Add": "Add",
+  "Media": "Media",
+  "Apply": "Apply",
+  "Refresh": "Refresh",
+  "Active": "Active",
+  "Incomplete": "Incomplete",
+  "History": "History",
+  "Retry": "Retry",
+  "Clear": "Clear",
+  "Pause": "Pause",
+  "Resume": "Resume",
+  "Cancel": "Cancel",
+  "Shortcuts": "Shortcuts",
+  "No active downloads": "No active downloads",
+  "Nothing waiting": "Nothing waiting",
+  "No history yet": "No history yet"
+}
