@@ -15,6 +15,7 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList active READ active NOTIFY activeChanged)
     Q_PROPERTY(QVariantList queue READ queue NOTIFY queueChanged)
     Q_PROPERTY(QVariantList history READ history NOTIFY historyChanged)
+    Q_PROPERTY(QVariantList completed READ completed NOTIFY completedChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(QString speedLimit READ speedLimit NOTIFY speedLimitChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
@@ -27,6 +28,7 @@ public:
     QVariantList active() const { return m_active; }
     QVariantList queue() const { return m_queue; }
     QVariantList history() const { return m_history; }
+    QVariantList completed() const { return m_completed; }
     QString status() const { return m_status; }
     QString speedLimit() const { return m_speedLimit; }
     bool busy() const { return m_busy; }
@@ -46,14 +48,22 @@ public:
     Q_INVOKABLE void pause(const QString &id);
     Q_INVOKABLE void resume(const QString &id);
     Q_INVOKABLE void cancel(const QString &id);
+    Q_INVOKABLE void pauseMany(const QStringList &ids);
+    Q_INVOKABLE void resumeMany(const QStringList &ids);
+    Q_INVOKABLE void cancelMany(const QStringList &ids);
     Q_INVOKABLE void retry(const QString &kind, const QString &value);
     Q_INVOKABLE void clearItem(const QString &kind, const QString &value);
+    Q_INVOKABLE void retryItems(const QStringList &kinds, const QStringList &values);
+    Q_INVOKABLE void clearItems(const QStringList &kinds, const QStringList &values);
+    Q_INVOKABLE void clearHistory(const QStringList &texts);
+    Q_INVOKABLE void clearCompleted(const QStringList &texts);
     Q_INVOKABLE void setSpeedLimit(const QString &value);
 
 signals:
     void activeChanged();
     void queueChanged();
     void historyChanged();
+    void completedChanged();
     void statusChanged();
     void speedLimitChanged();
     void busyChanged();
@@ -63,12 +73,14 @@ signals:
 private:
     QJsonValue data(const QStringList &args, QString *error, int timeoutMs = 15000);
     void runAction(const QStringList &args, const QString &message);
+    void runActions(const QList<QStringList> &commands, const QString &message);
     void setStatus(const QString &message);
     void setBusy(bool busy);
 
     QVariantList m_active;
     QVariantList m_queue;
     QVariantList m_history;
+    QVariantList m_completed;
     QString m_status;
     QString m_speedLimit = "0";
     bool m_busy = false;

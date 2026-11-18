@@ -90,6 +90,11 @@ int runCli(Backend &backend, const QStringList &arguments) {
         }
         scriptArgs = {"--json", "media_options", args.first(), playlist, video, audio,
                       subtitles, chapters, description, directory};
+    } else if (command == "history-clear" || command == "completed-clear") {
+        if (args.isEmpty())
+            return fail(command + " needs a line");
+        scriptArgs = {"--json", command == "history-clear" ? "history_clear"
+                                                          : "completed_clear", args.first()};
     } else if (command == "add" || command == "pause" || command == "resume" ||
                command == "cancel" || command == "retry" || command == "clear" || command == "setlimit") {
         const int expected = command == "retry" || command == "clear" ? 2 : 1;

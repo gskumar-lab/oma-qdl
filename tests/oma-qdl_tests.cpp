@@ -21,6 +21,7 @@ case "$2" in
   queue) echo '{"ok":true,"data":[{"id":"ytjob","kind":"ytjob","label":"job_x","detail":"url","job":"/tmp/job_x"}]}' ;;
   limit) echo '{"ok":true,"data":{"limit":"2M"}}' ;;
   history) echo '{"ok":true,"data":[{"text":"a past download"}]}' ;;
+  completed) echo '{"ok":true,"data":[{"text":"a finished download"}]}' ;;
   *) echo '{"ok":true}' ;;
 esac
 )sh";
@@ -32,6 +33,7 @@ esac
         QCOMPARE(backend.active().size(), 1);
         QCOMPARE(backend.queue().size(), 1);
         QCOMPARE(backend.history().size(), 1);
+        QCOMPARE(backend.completed().size(), 1);
         QCOMPARE(backend.speedLimit(), QString("2M"));
 
         backend.add("https://example.com/file.iso");
@@ -46,7 +48,7 @@ esac
         const QString body = R"sh(#!/bin/sh
 if [ "$2" = "pause" ]; then echo 'boom' >&2; exit 1; fi
 case "$2" in
-  active|queue|history) echo '{"ok":true,"data":[]}' ;;
+  active|queue|history|completed) echo '{"ok":true,"data":[]}' ;;
   limit) echo '{"ok":true,"data":{"limit":"0"}}' ;;
   *) echo '{"ok":true}' ;;
 esac
@@ -67,7 +69,7 @@ esac
         const QString script = dir.filePath("downloader.sh"), argsFile = dir.filePath("args.txt");
         const QString body = R"sh(#!/bin/sh
 case "$2" in
-  active|queue|history) echo '{"ok":true,"data":[]}' ;;
+  active|queue|history|completed) echo '{"ok":true,"data":[]}' ;;
   limit) echo '{"ok":true,"data":{"limit":"0"}}' ;;
   formats) echo '{"ok":true,"data":[{"id":"248","kind":"video","label":"1080p"},{"id":"140","kind":"audio","label":"audio only"}]}' ;;
   media_options) printf '%s\n' "$@" > ')sh" + argsFile + R"sh('; echo '{"ok":true}' ;;
@@ -98,6 +100,54 @@ esac
         const QStringList args = QString::fromUtf8(file.readAll()).trimmed().split('\n');
         QCOMPARE(args, QStringList({"--json", "media_options", url, "true", "248", "140",
                                     "true", "true", "false", "~/Movies"}));
+        qunsetenv("OMA_QDL_SCRIPT");
+    }
+
+    void backendSupportsBatchManagement()
+    {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh"), actionsFile = dir.filePath("actions.txt");
+        const QString body = R"sh(#!/bin/sh
+case "$2" in
+  active|queue|history|completed) echo '{"ok":true,"data":[]}' ;;
+  limit) echo '{"ok":true,"data":{"limit":"0"}}' ;;
+  pause|resume|cancel|retry|clear|history_clear|completed_clear)
+    printf '%s\n' "$*" >> ')sh" + actionsFile + R"sh('
+    echo '{"ok":true}'
+    ;;
+  *) echo '{"ok":true}' ;;
+esac
+)sh";
+        QVERIFY(write(script, body.toUtf8()));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+
+        Backend backend;
+        backend.pauseMany({"GID1", "GID2"});
+        backend.resumeMany({"YTDLP-9"});
+        backend.cancelMany({"GID3"});
+        backend.retryItems({"ytjob", "canceled"}, {"/tmp/job_x", "https://example.org/a"});
+        backend.clearItems({"error"}, {"GID4"});
+        backend.clearHistory({"h1", "h2"});
+        backend.clearCompleted({"c1"});
+
+        QCOMPARE(backend.status(), QString("Completed cleared"));
+
+        QFile file(actionsFile);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QStringList calls = QString::fromUtf8(file.readAll()).trimmed().split('\n');
+        QCOMPARE(calls, QStringList({
+            "--json pause GID1",
+            "--json pause GID2",
+            "--json resume YTDLP-9",
+            "--json cancel GID3",
+            "--json retry ytjob /tmp/job_x",
+            "--json retry canceled https://example.org/a",
+            "--json clear error GID4",
+            "--json history_clear h1",
+            "--json history_clear h2",
+            "--json completed_clear c1"
+        }));
         qunsetenv("OMA_QDL_SCRIPT");
     }
 

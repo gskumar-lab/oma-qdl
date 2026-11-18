@@ -12,6 +12,18 @@ video/audio format pickers, subtitles, embedded chapters, description file, and
 save folder. Formats are fetched asynchronously from `yt-dlp -J`, so the window
 stays responsive.
 
+The four list screens now cover the TUI's management options too:
+
+- **Active** — progress bars, percentage, speed, ETA, task ID, and pause/resume/cancel
+  for one or many selected downloads.
+- **Waiting** — failed media jobs, paused downloads, errors, and canceled URLs in
+  the same order as the TUI, with retry and clear actions.
+- **History / Completed** — filterable logs with exact-line deletion, one at a time
+  or in bulk.
+
+Every list has an fzf-style filter (`/`), select-all/clear-selection, and a live
+refresh every 2.5 seconds so terminal-initiated downloads show up here as well.
+
 ![Media options](screenshot-media.png)
 
 The script lives at `data/integrated-downloader.sh` in this repo and is installed
@@ -25,7 +37,8 @@ to `/usr/share/oma-qdl/`. Point `OMA_QDL_SCRIPT` at another copy when developing
 | `Ctrl+L` | Focus the URL field |
 | `Ctrl+M` | Open media options |
 | `Ctrl+R` | Refresh |
-| `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Active / Incomplete / History |
+| `/` | Filter the current list |
+| `Ctrl+1` / `Ctrl+2` / `Ctrl+3` / `Ctrl+4` | Active / Waiting / History / Completed |
 | `?` | Show shortcuts |
 | `Q` | Quit |
 
@@ -38,6 +51,7 @@ oma-qdl open                       # GUI (default)
 oma-qdl active                     # running downloads
 oma-qdl queue                      # paused, failed, canceled, and failed media jobs
 oma-qdl history | oma-qdl completed
+oma-qdl history-clear LINE | oma-qdl completed-clear LINE
 oma-qdl add URL
 oma-qdl media URL [flags]          # --playlist --video ID --audio ID
                                    # --subs --chapters --description --dir PATH

@@ -24,7 +24,7 @@ int main(int argc, char *argv[]) {
     const bool graphical = first.isEmpty() || first == "open";
 
     if (first == "-v" || first == "--version") {
-        std::fputs("oma-qdl 1.1.1\n", stdout);
+        std::fputs("oma-qdl 1.2.0\n", stdout);
         return 0;
     }
     if (first == "-h" || first == "--help") {
@@ -34,6 +34,7 @@ int main(int argc, char *argv[]) {
             "  open                    Show the window (default)\n"
             "  active | queue          List downloads as JSON\n"
             "  history | completed     List log entries as JSON\n"
+            "  history-clear LINE | completed-clear LINE\n"
             "  add URL                 Queue a standard download\n"
             "  media URL [flags]       Queue media: --playlist --video ID --audio ID\n"
             "                          --subs --chapters --description --dir PATH\n"
@@ -60,7 +61,7 @@ int main(int argc, char *argv[]) {
     // state — especially the QML engine and its shortcuts — has been destroyed.
     QGuiApplication app(argc, argv);
     app.setApplicationName("oma-qdl");
-    app.setApplicationVersion("1.1.1");
+    app.setApplicationVersion("1.2.0");
     app.setDesktopFileName("oma-qdl");
     app.setWindowIcon(QIcon::fromTheme("oma-qdl"));
     QQuickStyle::setStyle("Material");

@@ -126,14 +126,18 @@ void Backend::refresh() {
         emit speedLimitChanged();
     }
 
-    // History changes rarely, so it is loaded once with the first refresh.
-    if (m_history.isEmpty()) {
-        error.clear();
-        const QJsonValue historyValue = data({"--json", "history"}, &error);
-        if (error.isEmpty()) {
-            m_history = historyValue.toArray().toVariantList();
-            emit historyChanged();
-        }
+    error.clear();
+    const QJsonValue historyValue = data({"--json", "history"}, &error);
+    if (error.isEmpty()) {
+        m_history = historyValue.toArray().toVariantList();
+        emit historyChanged();
+    }
+
+    error.clear();
+    const QJsonValue completedValue = data({"--json", "completed"}, &error);
+    if (error.isEmpty()) {
+        m_completed = completedValue.toArray().toVariantList();
+        emit completedChanged();
     }
 
     setBusy(false);
@@ -142,6 +146,21 @@ void Backend::refresh() {
 void Backend::runAction(const QStringList &args, const QString &message) {
     QString error;
     command(args, &error);
+    refresh();
+    setStatus(error.isEmpty() ? message : tr("Error: %1").arg(error));
+}
+
+void Backend::runActions(const QList<QStringList> &commands, const QString &message) {
+    if (commands.isEmpty())
+        return;
+
+    QString error;
+    for (const auto &args : commands) {
+        QString stepError;
+        command(args, &stepError);
+        if (!stepError.isEmpty())
+            error = stepError;
+    }
     refresh();
     setStatus(error.isEmpty() ? message : tr("Error: %1").arg(error));
 }
@@ -288,6 +307,59 @@ void Backend::retry(const QString &kind, const QString &value) {
 
 void Backend::clearItem(const QString &kind, const QString &value) {
     runAction({"--json", "clear", kind, value}, tr("Cleared"));
+}
+
+void Backend::pauseMany(const QStringList &ids) {
+    QList<QStringList> commands;
+    for (const auto &id : ids)
+        commands.append({"--json", "pause", id});
+    runActions(commands, tr("Paused"));
+}
+
+void Backend::resumeMany(const QStringList &ids) {
+    QList<QStringList> commands;
+    for (const auto &id : ids)
+        commands.append({"--json", "resume", id});
+    runActions(commands, tr("Resumed"));
+}
+
+void Backend::cancelMany(const QStringList &ids) {
+    QList<QStringList> commands;
+    for (const auto &id : ids)
+        commands.append({"--json", "cancel", id});
+    runActions(commands, tr("Canceled"));
+}
+
+void Backend::retryItems(const QStringList &kinds, const QStringList &values) {
+    QList<QStringList> commands;
+    const int count = kinds.size() < values.size() ? kinds.size() : values.size();
+    for (int i = 0; i < count; ++i)
+        if (!kinds.at(i).isEmpty() && !values.at(i).isEmpty())
+            commands.append({"--json", "retry", kinds.at(i), values.at(i)});
+    runActions(commands, tr("Queued again"));
+}
+
+void Backend::clearItems(const QStringList &kinds, const QStringList &values) {
+    QList<QStringList> commands;
+    const int count = kinds.size() < values.size() ? kinds.size() : values.size();
+    for (int i = 0; i < count; ++i)
+        if (!kinds.at(i).isEmpty() && !values.at(i).isEmpty())
+            commands.append({"--json", "clear", kinds.at(i), values.at(i)});
+    runActions(commands, tr("Cleared"));
+}
+
+void Backend::clearHistory(const QStringList &texts) {
+    QList<QStringList> commands;
+    for (const auto &text : texts)
+        commands.append({"--json", "history_clear", text});
+    runActions(commands, tr("History cleared"));
+}
+
+void Backend::clearCompleted(const QStringList &texts) {
+    QList<QStringList> commands;
+    for (const auto &text : texts)
+        commands.append({"--json", "completed_clear", text});
+    runActions(commands, tr("Completed cleared"));
 }
 
 void Backend::setSpeedLimit(const QString &value) {

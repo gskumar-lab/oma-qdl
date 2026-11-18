@@ -3,8 +3,8 @@
 # ==========================================
 # CONFIGURATION & INITIALIZATION
 # ==========================================
-# 3.1.0 — patched rewrite of 3.0.1. See README.md in this directory.
-VERSION="3.3.0"
+# Patched rewrite of 3.0.1. See README.md in this directory.
+VERSION="3.4.0"
 QDL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/qdl"
 TEMP_DIR="$QDL_DIR/temp"
 YT_TMP_BASE="$QDL_DIR/yt-dlp"
@@ -499,7 +499,7 @@ json_active() {
 }
 
 json_incomplete() {
-    local paused failed line d u items=() extra='[]'
+    local paused failed line d u canceled=() jobs=() canceled_json='[]' jobs_json='[]'
     paused=$(curl -s --connect-timeout 1 -d '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.tellWaiting", "params":["token:'"$RPC_SECRET"'", 0, 100]}' "http://localhost:$RPC_PORT/jsonrpc" | jq -c '[.result // [] | .[]? | select(.status == "paused") | {id: .gid, kind: "aria2", label: (if (.files[0]?.path // "") != "" then (.files[0].path | split("/") | last) else "Unknown" end), detail: .gid}]')
     failed=$(curl -s --connect-timeout 1 -d '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.tellStopped", "params":["token:'"$RPC_SECRET"'", 0, 100]}' "http://localhost:$RPC_PORT/jsonrpc" | jq -c '[.result // [] | .[]? | select((.errorCode | tonumber) != 0) | {id: .gid, kind: "error", label: (if (.files[0]?.path // "") != "" then (.files[0].path | split("/") | last) else "Unknown" end), detail: .gid}]')
     [[ -z "$paused" ]] && paused='[]'
@@ -507,7 +507,7 @@ json_incomplete() {
 
     while IFS= read -r line; do
         [[ -z "$line" ]] && continue
-        items+=("$(jq -n --arg label "$line" --arg detail "$line" '{id: "canceled", kind: "canceled", label: $label, detail: $detail}')")
+        canceled+=("$(jq -n --arg label "$line" --arg detail "$line" '{id: "canceled", kind: "canceled", label: $label, detail: $detail}')")
     done < "$CANCELED_FILE"
 
     shopt -s nullglob
@@ -515,12 +515,15 @@ json_incomplete() {
         [[ -d "$d" ]] || continue
         get_ytdlp_pid "$d" > /dev/null && continue
         u=$(cat "$d/url.txt" 2>/dev/null)
-        items+=("$(jq -n --arg label "$(basename "$d")" --arg detail "$u" --arg job "$d" '{id: "ytjob", kind: "ytjob", label: $label, detail: $detail, job: $job}')")
+        jobs+=("$(jq -n --arg label "$(basename "$d")" --arg detail "$u" --arg job "$d" '{id: "ytjob", kind: "ytjob", label: $label, detail: $detail, job: $job}')")
     done
     shopt -u nullglob
 
-    ((${#items[@]} > 0)) && extra=$(printf '%s\n' "${items[@]}" | jq -s '.')
-    jq -n --argjson p "$paused" --argjson f "$failed" --argjson e "$extra" '$p + $f + $e'
+    ((${#canceled[@]} > 0)) && canceled_json=$(printf '%s\n' "${canceled[@]}" | jq -s '.')
+    ((${#jobs[@]} > 0)) && jobs_json=$(printf '%s\n' "${jobs[@]}" | jq -s '.')
+
+    # Same order as the TUI: failed media jobs, paused, errors, canceled URLs.
+    jq -n --argjson j "$jobs_json" --argjson p "$paused" --argjson f "$failed" --argjson c "$canceled_json" '$j + $p + $f + $c'
 }
 
 json_lines() {
@@ -531,6 +534,14 @@ json_lines() {
         items+=("$(jq -n --arg text "$line" '{text: $text}')")
     done < "$file"
     if ((${#items[@]} > 0)); then printf '%s\n' "${items[@]}" | jq -s '.'; else echo '[]'; fi
+}
+
+# Exact fixed-string line removal, used by the log screens in the GUI.
+delete_log_line() {
+    local file="$1" line="$2" tmp="${file}.tmp"
+    [[ -f "$file" ]] || return 0
+    grep -v -x -F "$line" "$file" > "$tmp" || true
+    mv "$tmp" "$file"
 }
 
 get_speed_limit() {
@@ -671,6 +682,14 @@ if [[ $# -gt 0 ]]; then
                     queue|incomplete) json_ok "$(json_incomplete)" ;;
                     history) json_ok "$(json_lines "$HISTORY_FILE")" ;;
                     completed) json_ok "$(json_lines "$COMPLETED_FILE")" ;;
+                    history_clear)
+                        [[ -n "$2" ]] || json_fail "--json history_clear needs a line"
+                        delete_log_line "$HISTORY_FILE" "$2"
+                        json_done ;;
+                    completed_clear)
+                        [[ -n "$2" ]] || json_fail "--json completed_clear needs a line"
+                        delete_log_line "$COMPLETED_FILE" "$2"
+                        json_done ;;
                     add)
                         [[ -n "$2" ]] || json_fail "--json add needs a URL"
                         add_standard_download "$2" > /dev/null 2>&1
@@ -703,7 +722,7 @@ if [[ $# -gt 0 ]]; then
                     setlimit)
                         [[ -n "$2" && "$2" =~ ^[0-9]+([.][0-9]+)?[KMkm]?$ ]] || json_fail "Invalid speed limit"
                         if ! is_daemon_running; then start_daemon; fi
-                        local limit_payload=$(jq -n --arg token "token:$RPC_SECRET" --arg sp "$2" '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.changeGlobalOption", "params":[$token, {"max-overall-download-limit": $sp}]}')
+                        limit_payload=$(jq -n --arg token "token:$RPC_SECRET" --arg sp "$2" '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.changeGlobalOption", "params":[$token, {"max-overall-download-limit": $sp}]}')
                         curl -s -d "$limit_payload" "http://localhost:$RPC_PORT/jsonrpc" > /dev/null
                         json_done ;;
                     *) json_fail "Unknown JSON command: $sub" ;;

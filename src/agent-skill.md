@@ -14,6 +14,8 @@ oma-qdl active                    # running downloads with id, name, progress, s
 oma-qdl queue                     # paused/failed/canceled items with kind and detail
 oma-qdl history                   # history log entries
 oma-qdl completed                 # completed log entries
+oma-qdl history-clear LINE        # remove an exact history line (all copies)
+oma-qdl completed-clear LINE      # remove an exact completed line
 oma-qdl add URL                   # aria2: HTTP(S), FTP, magnet, or a .torrent path
 oma-qdl formats URL [--playlist]  # {id, ext, kind, label, size}; kind is video or audio
 oma-qdl media URL [flags]         # yt-dlp media download
@@ -41,6 +43,11 @@ Example:
 oma-qdl formats 'https://example.org/watch?v=1' --playlist
 oma-qdl media 'https://example.org/watch?v=1' --video 248 --audio 140 --subs --dir ~/Videos
 ```
+
+`queue` rows appear in the TUI's order: failed media jobs, paused downloads,
+errors, then canceled URLs. Use `job` as VALUE for a failed media job and
+`detail` for everything else; the GUI does this for you. Batch management is a
+GUI feature — call the single-item commands repeatedly from a script.
 
 Prefer `active`/`queue` for state instead of reading `~/.local/share/qdl` files
 directly. A failed command's stderr is the reason; report it to the user rather

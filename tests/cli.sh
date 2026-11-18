@@ -14,6 +14,10 @@ case "\$2" in
     printf '%s\n' "\$@" > "$TMP/args.txt"
     echo '{"ok":true}'
     ;;
+  history_clear|completed_clear)
+    printf '%s\n' "\$*" > "$TMP/action.txt"
+    echo '{"ok":true}'
+    ;;
   *) echo '{"ok":true}' ;;
 esac
 EOF
@@ -40,4 +44,18 @@ $TMP/Movies
 EOF
 cmp "$TMP/expected.txt" "$TMP/args.txt"
 
-echo "CLI media commands OK"
+"$BIN" history-clear '2026-11-18 12:00:00 | https://example.org/a' > /dev/null
+cat > "$TMP/expected-action.txt" <<EOF
+--json history_clear 2026-11-18 12:00:00 | https://example.org/a
+EOF
+cmp "$TMP/expected-action.txt" "$TMP/action.txt"
+
+"$BIN" completed-clear '2026-11-18 12:02:00 | a.iso' > /dev/null
+cat > "$TMP/expected-action.txt" <<EOF
+--json completed_clear 2026-11-18 12:02:00 | a.iso
+EOF
+cmp "$TMP/expected-action.txt" "$TMP/action.txt"
+
+"$BIN" --help | grep -q 'history-clear LINE | completed-clear LINE'
+
+echo "CLI media and management commands OK"
