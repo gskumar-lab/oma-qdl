@@ -69,11 +69,7 @@ private slots:
         const QString script = dir.filePath("downloader.sh");
         const QString body = R"sh(#!/bin/sh
 case "$2" in
-  active) echo '{"ok":true,"data":[{"id":"GID1","kind":"aria2","name":"movie.mkv","progress":42,"speed":100,"eta":"1m","state":"active","info":"Downloading","total":1024,"completed":430,"error":""}]}' ;;
-  queue) echo '{"ok":true,"data":[{"id":"ytjob","kind":"ytjob","label":"job_x","detail":"url","job":"/tmp/job_x"}]}' ;;
-  limit) echo '{"ok":true,"data":{"limit":"2M"}}' ;;
-  history) echo '{"ok":true,"data":[{"text":"a past download"}]}' ;;
-  completed) echo '{"ok":true,"data":[{"text":"a finished download"}]}' ;;
+  snapshot) echo '{"ok":true,"data":{"active":[{"id":"GID1","kind":"aria2","name":"movie.mkv","progress":42,"speed":100,"eta":"1m","state":"active","info":"Downloading","total":1024,"completed":430,"error":""}],"queue":[{"id":"ytjob","kind":"ytjob","label":"job_x","detail":"url","job":"/tmp/job_x"}],"limit":"2M","history":[{"text":"a past download"}],"completed":[{"text":"a finished download","path":"/tmp/a.mkv"}]}}' ;;
   *) echo '{"ok":true}' ;;
 esac
 )sh";
@@ -82,10 +78,11 @@ esac
         qputenv("OMA_QDL_SCRIPT", script.toUtf8());
 
         Backend backend;
-        QCOMPARE(backend.active().size(), 1);
+        QTRY_COMPARE(backend.active().size(), 1);
         QCOMPARE(backend.queue().size(), 1);
         QCOMPARE(backend.history().size(), 1);
         QCOMPARE(backend.completed().size(), 1);
+        QCOMPARE(backend.completed().first().toMap().value("path").toString(), QString("/tmp/a.mkv"));
         QCOMPARE(backend.speedLimit(), QString("2M"));
         const QVariantMap task = backend.active().first().toMap();
         QCOMPARE(task.value("total").toInt(), 1024);
@@ -94,6 +91,44 @@ esac
 
         backend.add("https://example.com/file.iso");
         QCOMPARE(backend.status(), QString("Download queued"));
+        qunsetenv("OMA_QDL_SCRIPT");
+    }
+
+    void backendRefreshesWithOneSnapshot()
+    {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        const QString calls = dir.filePath("calls.txt");
+        const QString body = R"sh(#!/bin/sh
+case "$2" in
+  snapshot)
+    printf '%s\n' "$*" >> )sh" + calls + R"sh(
+    echo '{"ok":true,"data":{"active":[{"id":"GID1"}],"queue":[{"id":"GID2"}],"limit":"1048576","history":[{"text":"h"}],"completed":[{"text":"c"}]}}'
+    ;;
+  *) printf 'unexpected: %s\n' "$*" >> )sh" + calls + R"sh( ;;
+esac
+)sh";
+        QVERIFY(write(script, body.toUtf8()));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+
+        Backend backend;
+        QTRY_COMPARE(backend.active().size(), 1);
+        QCOMPARE(backend.queue().size(), 1);
+        QCOMPARE(backend.history().size(), 1);
+        QCOMPARE(backend.completed().size(), 1);
+        QCOMPARE(backend.speedLimit(), QString("1048576"));
+
+        backend.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT([&] {
+            QFile file(calls);
+            return file.open(QIODevice::ReadOnly) && file.readAll().count("--json snapshot") >= 2;
+        }(), 3000);
+
+        QFile file(calls);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QStringList lines = QString::fromUtf8(file.readAll()).split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(lines, QStringList({"--json snapshot", "--json snapshot"}));
         qunsetenv("OMA_QDL_SCRIPT");
     }
 
@@ -212,15 +247,14 @@ esac
         QTemporaryDir dir;
         const QString script = dir.filePath("downloader.sh");
         const QString response = dir.filePath("completed.json");
-        QVERIFY(write(response, "{\"ok\":true,\"data\":[{\"text\":\"old item\"}]}\n"));
+        QVERIFY(write(response, "[{\"text\":\"old item\"}]"));
 
         QFile file(script);
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write("#!/bin/sh\n"
                    "case \"$2\" in\n"
-                   "  active|queue|history) echo '{\"ok\":true,\"data\":[]}';;\n"
-                   "  limit) echo '{\"ok\":true,\"data\":{\"limit\":\"0\"}}';;\n"
-                   "  completed) cat '" + response.toUtf8() + "';;\n"
+                   "  snapshot) printf '{\"ok\":true,\"data\":{\"active\":[],\"queue\":[],\"limit\":\"0\",\"history\":[],\"completed\":';"
+                   " cat '" + response.toUtf8() + "'; printf '}}\\n';;\n"
                    "  *) echo '{\"ok\":true}';;\n"
                    "esac\n");
         file.close();
@@ -228,11 +262,64 @@ esac
         qputenv("OMA_QDL_SCRIPT", script.toUtf8());
 
         Backend backend;
+        // Let the first snapshot establish the baseline before a new entry appears.
+        QTRY_COMPARE(backend.completed().size(), 1);
         QSignalSpy finished(&backend, &Backend::taskFinished);
-        QVERIFY(write(response, "{\"ok\":true,\"data\":[{\"text\":\"old item\"},{\"text\":\"new item\"}]}\n"));
+        QVERIFY(write(response, "[{\"text\":\"old item\"},{\"text\":\"new item\"}]"));
         backend.refresh();
-        QCOMPARE(finished.count(), 1);
+        QTRY_COMPARE(finished.count(), 1);
         QCOMPARE(finished.takeFirst().at(0).toString(), QString("new item"));
+        qunsetenv("OMA_QDL_SCRIPT");
+    }
+
+    void backendFindsCompletedFilesByName()
+    {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        QVERIFY(write(script, "#!/bin/sh\necho '{\"ok\":true,\"data\":{\"active\":[],\"queue\":[],\"limit\":\"0\",\"history\":[],\"completed\":[]}}'\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+
+        // The recorded path is missing, so the lookup searches the folders it
+        // knows about, including a subfolder of the chosen destination.
+        const QString root = dir.filePath("Downloads");
+        QVERIFY(QDir().mkpath(root + "/Shows"));
+        QVERIFY(write(root + "/Shows/Episode 1.mkv", "video"));
+        qputenv("OMA_QDL_SEARCH_DIRS", root.toUtf8());
+
+        const QString log = dir.filePath("opens.txt");
+        const QString opener = dir.filePath("opener.sh");
+        QVERIFY(write(opener, "#!/bin/sh\nprintf '%s\\n' \"$1\" >> \"" + log.toUtf8() + "\"\n"));
+        QVERIFY(QFile::setPermissions(opener, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OMA_QDL_OPEN", opener.toUtf8());
+
+        Backend backend;
+        const QVariantMap item{{"text", QString("2026-11-18 12:00:00 | Episode 1.mkv (+ 2 more)")}};
+        backend.openCompleted(item);
+
+        QTRY_VERIFY_WITH_TIMEOUT([&] {
+            QFile file(log);
+            return file.open(QIODevice::ReadOnly) &&
+                   QString::fromUtf8(file.readAll()).trimmed() == root + "/Shows/Episode 1.mkv";
+        }(), 3000);
+
+        // Revealing opens the containing folder rather than the file.
+        backend.revealCompleted(item);
+        QTRY_VERIFY_WITH_TIMEOUT([&] {
+            QFile file(log);
+            if (!file.open(QIODevice::ReadOnly))
+                return false;
+            const QStringList lines = QString::fromUtf8(file.readAll()).split('\n', Qt::SkipEmptyParts);
+            return !lines.isEmpty() && lines.last() == root + "/Shows";
+        }(), 3000);
+
+        // A missing file falls back to copying the log value.
+        QGuiApplication::clipboard()->clear();
+        backend.copyCompleted({{"text", QString("2026-11-18 12:00:00 | nowhere.iso")}});
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("nowhere.iso"));
+
+        qunsetenv("OMA_QDL_OPEN");
+        qunsetenv("OMA_QDL_SEARCH_DIRS");
         qunsetenv("OMA_QDL_SCRIPT");
     }
 
@@ -333,14 +420,21 @@ esac
             "  {\"text\":\"2026-11-18 12:01:00 | https://example.org/b\"}\n"
             "]}\n"
         )));
+        const QString videoPath = dir.filePath("video.mp4");
+        QVERIFY(write(videoPath, "video"));
         QVERIFY(write(dir.filePath("completed.json"), QByteArray(
             "{\"ok\":true,\"data\":[\n"
-            "  {\"text\":\"2026-11-18 12:02:00 | [YT-DLP] Video Processed\"},\n"
+            "  {\"text\":\"2026-11-18 12:02:00 | [YT-DLP] Video Processed\",\"path\":\"" + videoPath.toUtf8() + "\"},\n"
             "  {\"text\":\"2026-11-18 12:03:00 | https://example.org/c\"}\n"
             "]}\n"
         )));
         QVERIFY(QDir(dir.path()).mkpath("theme"));
         QVERIFY(write(dir.filePath("theme/colors.toml"), "accent = \"#112233\"\n"));
+
+        const QString opener = dir.filePath("opener.sh");
+        QVERIFY(write(opener, "#!/bin/sh\nprintf '%s\\n' \"$1\" >> \"" + dir.filePath("opens.txt").toUtf8() + "\"\n"));
+        QVERIFY(QFile::setPermissions(opener, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OMA_QDL_OPEN", opener.toUtf8());
 
         QString body =
             "#!/bin/sh\n"
@@ -385,6 +479,12 @@ esac
 
         auto readActions = [&]() {
             QFile file(actionsFile);
+            if (!file.open(QIODevice::ReadOnly))
+                return QStringList();
+            return QString::fromUtf8(file.readAll()).split('\n', Qt::SkipEmptyParts);
+        };
+        auto readOpens = [&]() {
+            QFile file(dir.filePath("opens.txt"));
             if (!file.open(QIODevice::ReadOnly))
                 return QStringList();
             return QString::fromUtf8(file.readAll()).split('\n', Qt::SkipEmptyParts);
@@ -536,6 +636,21 @@ esac
             "--json history_clear 2026-11-18 12:01:00 | https://example.org/b"
         })));
 
+        // History rows can open and copy their URL, and Clear all removes both.
+        QGuiApplication::clipboard()->clear();
+        QVERIFY(clickNth("historyCopyDirect", 0));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("https://example.org/a"));
+        int opensBefore = readOpens().size();
+        QVERIFY(clickNth("historyOpenDirect", 0));
+        QTRY_COMPARE(readOpens().size(), opensBefore + 1);
+        QCOMPARE(readOpens().last(), QString("https://example.org/a"));
+        before = readActions().size();
+        QVERIFY(clickNth("historyClearAll", 0));
+        QCOMPARE(sorted(readActions().mid(before)), sorted(QStringList({
+            "--json history_clear 2026-11-18 12:00:00 | https://example.org/a",
+            "--json history_clear 2026-11-18 12:01:00 | https://example.org/b"
+        })));
+
         // Completed: direct and batch deletion pass the exact log line.
         tabs->setProperty("currentIndex", 3);
         QTest::qWait(150);
@@ -573,6 +688,25 @@ esac
             "--json completed_clear 2026-11-18 12:03:00 | https://example.org/c"
         })));
 
+        // Completed rows can open, reveal, and copy the recorded destination.
+        QGuiApplication::clipboard()->clear();
+        QVERIFY(clickNth("completedCopyDirect", 0));
+        QCOMPARE(QGuiApplication::clipboard()->text(), videoPath);
+        opensBefore = readOpens().size();
+        QVERIFY(clickNth("completedOpenDirect", 0));
+        QTRY_COMPARE(readOpens().size(), opensBefore + 1);
+        QCOMPARE(readOpens().last(), videoPath);
+        opensBefore = readOpens().size();
+        QVERIFY(clickNth("completedRevealDirect", 0));
+        QTRY_COMPARE(readOpens().size(), opensBefore + 1);
+        QCOMPARE(readOpens().last(), dir.path());
+        before = readActions().size();
+        QVERIFY(clickNth("completedClearAll", 0));
+        QCOMPARE(sorted(readActions().mid(before)), sorted(QStringList({
+            "--json completed_clear 2026-11-18 12:02:00 | [YT-DLP] Video Processed",
+            "--json completed_clear 2026-11-18 12:03:00 | https://example.org/c"
+        })));
+
         // The bottom bar owns the speed and status controls.
         auto *bottomBar = itemNamed(content, "bottomBar");
         auto *limitField = itemNamed(content, "limitField");
@@ -589,6 +723,15 @@ esac
         QCOMPARE(readActions().mid(before), QStringList({"--json setlimit 2M"}));
         QCOMPARE(statusLabel->property("text").toString(), QString("Speed limit set to 2M"));
 
+        // Preset buttons set common limits without typing.
+        before = readActions().size();
+        QVERIFY(clickNth("presetLimit1M", 0));
+        QVERIFY(clickNth("presetLimit5M", 0));
+        QVERIFY(clickNth("presetLimitUnlimited", 0));
+        QCOMPARE(readActions().mid(before), QStringList({
+            "--json setlimit 1M", "--json setlimit 5M", "--json setlimit 0"
+        }));
+
         // The checkbox switches between Omarchy and the default theme.
         auto *themeCheck = itemNamed(content, "themeFollowCheck");
         QVERIFY(themeCheck);
@@ -603,6 +746,7 @@ esac
         QCOMPARE(theme.accent(), QString("#112233"));
         QCOMPARE(themeCheck->property("checked").toBool(), true);
 
+        qunsetenv("OMA_QDL_OPEN");
         qunsetenv("OMA_QDL_SCRIPT");
     }
 
@@ -827,6 +971,49 @@ esac
         QCOMPARE(translator.translate("Main", "%n active", nullptr, 22), QString("%n активных"));
         QCOMPARE(Translator::pluralCategory("ar", 11), QString("many"));
         QCOMPARE(Translator::pluralCategory("ja", 1), QString("other"));
+    }
+
+    void rendersReadmeScreenshot()
+    {
+        const QString out = qEnvironmentVariable("OMA_QDL_SCREENSHOT_DIR");
+        if (out.isEmpty())
+            QSKIP("Set OMA_QDL_SCREENSHOT_DIR to render the README screenshot");
+
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        const QString snapshot = dir.filePath("snapshot.json");
+        QFile fixture(QFileInfo("../../tests/screenshot-snapshot.json").absoluteFilePath());
+        QVERIFY(fixture.open(QIODevice::ReadOnly));
+        QVERIFY(write(snapshot, fixture.readAll()));
+        const QString body = QStringLiteral(
+            "#!/bin/sh\n"
+            "case \"$2\" in\n"
+            "  snapshot) cat '%1' ;;\n"
+            "  *) echo '{\"ok\":true}' ;;\n"
+            "esac\n").arg(snapshot);
+        QVERIFY(write(script, body.toUtf8()));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+
+        Translator translator("/nonexistent", QDir::currentPath() + "/../../src/i18n");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl::fromLocalFile(QFileInfo("../../src/Main.qml").absoluteFilePath()));
+        QVERIFY2(!engine.rootObjects().isEmpty(), "Main.qml failed to load");
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->setWidth(1100);
+        window->setHeight(720);
+        window->show();
+        QTRY_COMPARE(backend.active().size(), 2);
+        QTest::qWait(400);
+        QVERIFY(window->grabWindow().save(out + "/screenshot.png"));
+
+        qunsetenv("OMA_QDL_SCRIPT");
     }
 
 private:

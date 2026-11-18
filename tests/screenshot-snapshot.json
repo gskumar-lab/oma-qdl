@@ -1,0 +1,58 @@
+{
+  "ok": true,
+  "data": {
+    "active": [
+      {
+        "id": "GID1",
+        "kind": "aria2",
+        "name": "ubuntu-24.04.1-desktop-amd64.iso",
+        "progress": 64,
+        "speed": 12288,
+        "eta": 158,
+        "state": "active",
+        "info": "Downloading",
+        "total": 5368709120,
+        "completed": 3435973836,
+        "error": ""
+      },
+      {
+        "id": "YTDLP-4242",
+        "kind": "yt",
+        "name": "Omarchy Tour 2026.mp4",
+        "progress": 38,
+        "speed": 819,
+        "eta": 555,
+        "state": "running",
+        "info": "Downloading",
+        "total": 734003200,
+        "completed": 278921216,
+        "error": ""
+      }
+    ],
+    "queue": [
+      {
+        "id": "ytjob",
+        "kind": "ytjob",
+        "label": "Big Buck Bunny (4K).mp4",
+        "detail": "https://example.org/bunny",
+        "job": "/tmp/job_x"
+      }
+    ],
+    "limit": "2097152",
+    "history": [
+      { "text": "2026-11-18 11:40:00 | https://example.org/omarchy-tour" },
+      { "text": "2026-11-18 10:12:00 | https://example.org/ubuntu-24.04.1-desktop-amd64.iso" },
+      { "text": "2026-11-17 21:03:00 | magnet:?xt=urn:btih:example" }
+    ],
+    "completed": [
+      {
+        "text": "2026-11-18 10:48:00 | Omarchy Tour 2025.mp4",
+        "path": "/home/gskumar/Downloads/Omarchy Tour 2025.mp4"
+      },
+      {
+        "text": "2026-11-18 09:15:00 | ubuntu-24.04-desktop-amd64.iso",
+        "path": "/home/gskumar/Downloads/ubuntu-24.04-desktop-amd64.iso"
+      }
+    ]
+  }
+}

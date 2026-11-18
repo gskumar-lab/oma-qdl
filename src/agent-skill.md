@@ -13,7 +13,8 @@ either way.
 oma-qdl active                    # running downloads with id, name, progress, speed, eta
 oma-qdl queue                     # paused/failed/canceled items with kind and detail
 oma-qdl history                   # history log entries
-oma-qdl completed                 # completed log entries
+oma-qdl completed                 # completed entries, with the saved file path when known
+oma-qdl snapshot                  # {active, queue, limit, history, completed} in one call
 oma-qdl history-clear LINE        # remove an exact history line (all copies)
 oma-qdl completed-clear LINE      # remove an exact completed line
 oma-qdl add URL                   # aria2: HTTP(S), FTP, magnet, or a .torrent path
@@ -24,9 +25,13 @@ oma-qdl resume ID
 oma-qdl cancel ID
 oma-qdl retry KIND VALUE           # KIND from `queue`; VALUE is job/detail
 oma-qdl clear KIND VALUE
-oma-qdl limit                     # current global speed limit ("0" means unlimited)
-oma-qdl setlimit SPEED             # e.g. 2M, 500K, 0
+oma-qdl limit                     # current speed limit in bytes ("0" means unlimited)
+oma-qdl setlimit SPEED             # e.g. 2M, 500K, 0; persists across daemon restarts
 ```
+
+`snapshot` is the cheapest way to poll the whole state: one script call instead
+of five. `setlimit` stores the normalized byte value and does not start an idle
+daemon; the next daemon start applies it.
 
 `media` flags, matching the TUI's media menu:
 

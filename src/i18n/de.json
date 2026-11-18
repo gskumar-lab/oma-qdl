@@ -35,6 +35,20 @@
   "Cancel selected": "Auswahl abbrechen",
   "Retry selected": "Auswahl erneut versuchen",
   "Clear selected": "Auswahl löschen",
+  "Clear all": "Alle löschen",
+  "Open": "Öffnen",
+  "Show": "Zeigen",
+  "Copy": "Kopieren",
+  "Unlimited": "Unbegrenzt",
+  "Copied to clipboard": "In die Zwischenablage kopiert",
+  "Nothing to copy": "Nichts zu kopieren",
+  "Clipboard is not available": "Zwischenablage ist nicht verfügbar",
+  "File not found": "Datei nicht gefunden",
+  "Nothing to open": "Nichts zu öffnen",
+  "Opening link": "Link wird geöffnet",
+  "Opening %1": "Öffne %1",
+  "Showing %1": "Zeige %1",
+  "Could not open %1": "Konnte %1 nicht öffnen",
   "ETA": "ETA",
   "ETA: %1": "ETA: %1",
   "Speed: %1": "Geschwindigkeit: %1",
@@ -84,5 +98,6 @@
   "Could not start the downloader script": "Das Downloader-Skript konnte nicht gestartet werden",
   "The downloader script did not respond": "Das Downloader-Skript hat nicht geantwortet",
   "The downloader script failed": "Das Downloader-Skript ist fehlgeschlagen",
-  "Invalid response from the downloader script": "Ungültige Antwort vom Downloader-Skript"
+  "Invalid response from the downloader script": "Ungültige Antwort vom Downloader-Skript",
+  "Keyboard shortcuts (?)": "Tastaturkürzel (?)"
 }

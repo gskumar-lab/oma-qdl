@@ -35,6 +35,20 @@
   "Cancel selected": "Cancel selected",
   "Retry selected": "Retry selected",
   "Clear selected": "Clear selected",
+  "Clear all": "Clear all",
+  "Open": "Open",
+  "Show": "Show",
+  "Copy": "Copy",
+  "Unlimited": "Unlimited",
+  "Copied to clipboard": "Copied to clipboard",
+  "Nothing to copy": "Nothing to copy",
+  "Clipboard is not available": "Clipboard is not available",
+  "File not found": "File not found",
+  "Nothing to open": "Nothing to open",
+  "Opening link": "Opening link",
+  "Opening %1": "Opening %1",
+  "Showing %1": "Showing %1",
+  "Could not open %1": "Could not open %1",
   "ETA": "ETA",
   "ETA: %1": "ETA: %1",
   "Speed: %1": "Speed: %1",
@@ -84,5 +98,6 @@
   "Could not start the downloader script": "Could not start the downloader script",
   "The downloader script did not respond": "The downloader script did not respond",
   "The downloader script failed": "The downloader script failed",
-  "Invalid response from the downloader script": "Invalid response from the downloader script"
+  "Invalid response from the downloader script": "Invalid response from the downloader script",
+  "Keyboard shortcuts (?)": "Keyboard shortcuts (?)"
 }

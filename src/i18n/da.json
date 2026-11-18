@@ -35,6 +35,20 @@
   "Cancel selected": "Annuller valgte",
   "Retry selected": "Prøv valgte igen",
   "Clear selected": "Ryd valgte",
+  "Clear all": "Ryd alle",
+  "Open": "Åbn",
+  "Show": "Vis",
+  "Copy": "Kopiér",
+  "Unlimited": "Ubegrænset",
+  "Copied to clipboard": "Kopieret til udklipsholderen",
+  "Nothing to copy": "Intet at kopiere",
+  "Clipboard is not available": "Udklipsholderen er ikke tilgængelig",
+  "File not found": "Filen blev ikke fundet",
+  "Nothing to open": "Intet at åbne",
+  "Opening link": "Åbner link",
+  "Opening %1": "Åbner %1",
+  "Showing %1": "Viser %1",
+  "Could not open %1": "Kunne ikke åbne %1",
   "ETA": "ETA",
   "ETA: %1": "ETA: %1",
   "Speed: %1": "Hastighed: %1",
@@ -84,5 +98,6 @@
   "Could not start the downloader script": "Kunne ikke starte downloader-scriptet",
   "The downloader script did not respond": "Downloader-scriptet svarede ikke",
   "The downloader script failed": "Downloader-scriptet mislykkedes",
-  "Invalid response from the downloader script": "Ugyldigt svar fra downloader-scriptet"
+  "Invalid response from the downloader script": "Ugyldigt svar fra downloader-scriptet",
+  "Keyboard shortcuts (?)": "Tastaturgenveje (?)"
 }

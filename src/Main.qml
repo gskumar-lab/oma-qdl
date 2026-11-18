@@ -119,6 +119,13 @@ ApplicationWindow {
         return texts
     }
 
+    function allTexts(list) {
+        var texts = []
+        for (var i = 0; i < list.length; ++i)
+            texts.push(win.keyText(list[i]))
+        return texts
+    }
+
     function pruneSelection(selected, list, keyFn) {
         var valid = {}
         for (var i = 0; i < list.length; ++i) {
@@ -907,6 +914,13 @@ ApplicationWindow {
                                 onClicked: backend.clearHistory(win.selectedTexts(backend.history, win.selectedHistory))
                                 Material.roundedScale: Math.min(4, theme.radius)
                             }
+                            Button {
+                                objectName: "historyClearAll"
+                                text: qsTr("Clear all")
+                                enabled: backend.history.length > 0
+                                onClicked: backend.clearHistory(win.allTexts(backend.history))
+                                Material.roundedScale: Math.min(4, theme.radius)
+                            }
                             Item { Layout.fillWidth: true }
                             Label {
                                 text: qsTr("%1 selected").arg(win.selectedTexts(backend.history, win.selectedHistory).length)
@@ -964,6 +978,24 @@ ApplicationWindow {
                                         font.pixelSize: 12
                                     }
                                     Button {
+                                        objectName: "historyOpenDirect"
+                                        text: qsTr("Open")
+                                        flat: true
+                                        padding: 6
+                                        font.pixelSize: 11
+                                        onClicked: backend.openHistory(modelData)
+                                        Material.roundedScale: Math.min(4, theme.radius)
+                                    }
+                                    Button {
+                                        objectName: "historyCopyDirect"
+                                        text: qsTr("Copy")
+                                        flat: true
+                                        padding: 6
+                                        font.pixelSize: 11
+                                        onClicked: backend.copyHistory(modelData)
+                                        Material.roundedScale: Math.min(4, theme.radius)
+                                    }
+                                    Button {
                                         objectName: "historyClearDirect"
                                         text: qsTr("Clear")
                                         onClicked: backend.clearHistory([win.keyText(modelData)])
@@ -995,6 +1027,13 @@ ApplicationWindow {
                                 text: qsTr("Clear selected")
                                 enabled: win.selectedTexts(backend.completed, win.selectedCompleted).length > 0
                                 onClicked: backend.clearCompleted(win.selectedTexts(backend.completed, win.selectedCompleted))
+                                Material.roundedScale: Math.min(4, theme.radius)
+                            }
+                            Button {
+                                objectName: "completedClearAll"
+                                text: qsTr("Clear all")
+                                enabled: backend.completed.length > 0
+                                onClicked: backend.clearCompleted(win.allTexts(backend.completed))
                                 Material.roundedScale: Math.min(4, theme.radius)
                             }
                             Item { Layout.fillWidth: true }
@@ -1069,6 +1108,33 @@ ApplicationWindow {
                                         }
                                     }
                                     Button {
+                                        objectName: "completedOpenDirect"
+                                        text: qsTr("Open")
+                                        flat: true
+                                        padding: 6
+                                        font.pixelSize: 11
+                                        onClicked: backend.openCompleted(modelData)
+                                        Material.roundedScale: Math.min(4, theme.radius)
+                                    }
+                                    Button {
+                                        objectName: "completedRevealDirect"
+                                        text: qsTr("Show")
+                                        flat: true
+                                        padding: 6
+                                        font.pixelSize: 11
+                                        onClicked: backend.revealCompleted(modelData)
+                                        Material.roundedScale: Math.min(4, theme.radius)
+                                    }
+                                    Button {
+                                        objectName: "completedCopyDirect"
+                                        text: qsTr("Copy")
+                                        flat: true
+                                        padding: 6
+                                        font.pixelSize: 11
+                                        onClicked: backend.copyCompleted(modelData)
+                                        Material.roundedScale: Math.min(4, theme.radius)
+                                    }
+                                    Button {
                                         objectName: "completedClearDirect"
                                         text: qsTr("Clear")
                                         onClicked: backend.clearCompleted([win.keyText(modelData)])
@@ -1111,6 +1177,44 @@ ApplicationWindow {
                     Material.roundedScale: Math.min(4, theme.radius)
                 }
                 Button {
+                    objectName: "presetLimitUnlimited"
+                    text: "∞"
+                    flat: true
+                    padding: 6
+                    font.pixelSize: 11
+                    onClicked: backend.setSpeedLimit("0")
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Unlimited")
+                    Material.roundedScale: Math.min(4, theme.radius)
+                }
+                Button {
+                    objectName: "presetLimit1M"
+                    text: "1M"
+                    flat: true
+                    padding: 6
+                    font.pixelSize: 11
+                    onClicked: backend.setSpeedLimit("1M")
+                    Material.roundedScale: Math.min(4, theme.radius)
+                }
+                Button {
+                    objectName: "presetLimit2M"
+                    text: "2M"
+                    flat: true
+                    padding: 6
+                    font.pixelSize: 11
+                    onClicked: backend.setSpeedLimit("2M")
+                    Material.roundedScale: Math.min(4, theme.radius)
+                }
+                Button {
+                    objectName: "presetLimit5M"
+                    text: "5M"
+                    flat: true
+                    padding: 6
+                    font.pixelSize: 11
+                    onClicked: backend.setSpeedLimit("5M")
+                    Material.roundedScale: Math.min(4, theme.radius)
+                }
+                Button {
                     objectName: "refreshButton"
                     text: qsTr("Refresh")
                     onClicked: backend.refresh()
@@ -1136,7 +1240,16 @@ ApplicationWindow {
                     ToolTip.text: qsTr("Use Omarchy's accent and rounding instead of the default theme")
                     Material.roundedScale: Math.min(4, theme.radius)
                 }
-                Label { text: "?" }
+                Button {
+                    objectName: "helpButton"
+                    text: "?"
+                    flat: true
+                    padding: 6
+                    onClicked: win.helpVisible = !win.helpVisible
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Keyboard shortcuts (?)")
+                    Material.roundedScale: Math.min(4, theme.radius)
+                }
             }
         }
 

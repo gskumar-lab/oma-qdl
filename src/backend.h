@@ -4,6 +4,7 @@
 #include <QJsonValue>
 #include <QObject>
 #include <QVariantList>
+#include <QVariantMap>
 
 class QProcess;
 class QTimer;
@@ -58,6 +59,12 @@ public:
     Q_INVOKABLE void clearHistory(const QStringList &texts);
     Q_INVOKABLE void clearCompleted(const QStringList &texts);
     Q_INVOKABLE void setSpeedLimit(const QString &value);
+    Q_INVOKABLE void openCompleted(const QVariantMap &item);
+    Q_INVOKABLE void revealCompleted(const QVariantMap &item);
+    Q_INVOKABLE void copyCompleted(const QVariantMap &item);
+    Q_INVOKABLE void openHistory(const QVariantMap &item);
+    Q_INVOKABLE void copyHistory(const QVariantMap &item);
+    Q_INVOKABLE void copyText(const QString &text);
 
 signals:
     void activeChanged();
@@ -73,10 +80,16 @@ signals:
 
 private:
     QJsonValue data(const QStringList &args, QString *error, int timeoutMs = 15000);
+    void startRefresh();
+    void applySnapshot(const QJsonObject &data);
+    void refreshLegacy();
     void runAction(const QStringList &args, const QString &message);
     void runActions(const QList<QStringList> &commands, const QString &message);
     void setStatus(const QString &message);
     void setBusy(bool busy);
+    void launch(const QString &target);
+    QString resolveCompletedPath(const QVariantMap &item) const;
+    static QString logValue(const QString &text);
 
     QVariantList m_active;
     QVariantList m_queue;
@@ -86,6 +99,8 @@ private:
     QString m_status;
     QString m_speedLimit = "0";
     bool m_busy = false;
+    QProcess *m_refreshProcess = nullptr;
+    bool m_refreshPending = false;
     QProcess *m_formatsProcess = nullptr;
     QTimer *m_formatsTimeout = nullptr;
 };

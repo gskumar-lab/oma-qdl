@@ -22,16 +22,22 @@ The four list screens now cover the TUI's management options too:
 - **Waiting** — failed media jobs, paused downloads, errors, and canceled URLs in
   the same order as the TUI, with retry and clear actions.
 - **History / Completed** — filterable logs with exact-line deletion, one at a time
-  or in bulk. Completed rows show the downloaded file name with the finish time.
+  or in bulk. Completed rows show the downloaded file name with the finish time
+  and can open, reveal, or copy the file; History rows can open or copy the URL.
+  Both screens have a Clear all button.
 
 Every list has an fzf-style filter (`/`), select-all/clear-selection, and a live
 refresh every 2.5 seconds so terminal-initiated downloads show up here as well.
-The URL field has a Paste button, and it clears itself after a download is added.
+The GUI refreshes from one asynchronous `snapshot` call, so a slow daemon no
+longer blocks the window. The URL field has a Paste button, and it clears itself
+after a download is added.
 
-The bottom bar holds the speed limit, refresh, status, and theme controls. The
-**Follow Omarchy** checkbox switches between live Omarchy colors/rounding and the
-default theme, and remembers the choice. Completion notifications use the file
-name and replace the previous notification instead of stacking.
+The bottom bar holds the speed limit, presets, refresh, status, and theme
+controls. Limits persist across daemon restarts, and the preset buttons set
+`∞`, `1M`, `2M`, or `5M` without typing. The **Follow Omarchy** checkbox switches
+between live Omarchy colors/rounding and the default theme, and remembers the
+choice. Completion notifications use the file name and replace the previous
+notification instead of stacking.
 
 ![Media options](screenshot-media.png)
 
@@ -60,6 +66,7 @@ oma-qdl open                       # GUI (default)
 oma-qdl active                     # running downloads
 oma-qdl queue                      # paused, failed, canceled, and failed media jobs
 oma-qdl history | oma-qdl completed
+oma-qdl snapshot                   # every list plus the speed limit in one call
 oma-qdl history-clear LINE | oma-qdl completed-clear LINE
 oma-qdl add URL
 oma-qdl media URL [flags]          # --playlist --video ID --audio ID
@@ -70,6 +77,10 @@ oma-qdl retry KIND VALUE | oma-qdl clear KIND VALUE
 oma-qdl limit | oma-qdl setlimit SPEED
 oma-qdl skill install              # install the bundled agent skill
 ```
+
+`completed` entries include the recorded destination `path` when known, so the
+GUI can open or reveal them. `setlimit` stores the normalized byte value in
+`$XDG_DATA_HOME/qdl/speed_limit`; the next daemon start applies it automatically.
 
 ## Build, test, install
 

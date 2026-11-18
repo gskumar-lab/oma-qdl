@@ -9,6 +9,7 @@ trap 'rm -rf "$TMP"' EXIT
 cat > "$TMP/downloader.sh" <<EOF
 #!/bin/sh
 case "\$2" in
+  snapshot) echo '{"ok":true,"data":{"active":[],"queue":[],"limit":"0","history":[],"completed":[]}}' ;;
   formats) echo '{"ok":true,"data":[{"id":"248","kind":"video"},{"id":"140","kind":"audio"}]}' ;;
   media_options)
     printf '%s\n' "\$@" > "$TMP/args.txt"
@@ -27,6 +28,7 @@ export OMA_QDL_SCRIPT="$TMP/downloader.sh"
 URL='https://example.org/watch?v=1'
 
 "$BIN" formats "$URL" --playlist | jq -e '.ok == true and ((.data | length) == 2)' > /dev/null
+"$BIN" snapshot | jq -e '.data.limit == "0" and (.data | has("active"))' > /dev/null
 "$BIN" media "$URL" --playlist --subs --chapters --description --video 248 --audio 140 --dir "$TMP/Movies" \
   | jq -e '.ok == true' > /dev/null
 
@@ -153,5 +155,27 @@ done
 grep -q '| My Video.mp4$' "$TMP/data/qdl/completed.log"
 grep -q 'Download Complete My Video.mp4' "$TMP/notifications.txt"
 grep -q 'x-canonical-private-synchronous:oma-qdl-complete' "$TMP/notifications.txt"
+
+# Completed entries expose the destination path recorded at completion time.
+COMPLETED=$(XDG_DATA_HOME="$TMP/data" \
+  bash "$ROOT/data/integrated-downloader.sh" --json completed)
+printf '%s\n' "$COMPLETED" | jq -e --arg path "$TMP/Movies/My Video.mp4" \
+  '.data[] | select(.text | endswith("My Video.mp4")) | .path == $path' > /dev/null
+
+# One snapshot returns every section the GUI needs.
+SNAPSHOT=$(XDG_DATA_HOME="$TMP/data" \
+  bash "$ROOT/data/integrated-downloader.sh" --json snapshot)
+printf '%s\n' "$SNAPSHOT" | jq -e \
+  '.ok == true and (.data | has("active") and has("queue") and has("limit") and has("history") and has("completed"))' > /dev/null
+
+# Speed limits persist as normalized bytes and do not start an idle daemon.
+# Use a spare RPC port so a real daemon on this machine cannot answer instead.
+QDL_RPC_PORT=6899 XDG_DATA_HOME="$TMP/data" bash "$ROOT/data/integrated-downloader.sh" --json setlimit 1.5M > /dev/null
+[ "$(cat "$TMP/data/qdl/speed_limit")" = "1572864" ]
+QDL_RPC_PORT=6899 XDG_DATA_HOME="$TMP/data" bash "$ROOT/data/integrated-downloader.sh" --json limit \
+  | jq -e '.data.limit == "1572864"' > /dev/null
+QDL_RPC_PORT=6899 XDG_DATA_HOME="$TMP/data" bash "$ROOT/data/integrated-downloader.sh" --json setlimit 0 > /dev/null
+QDL_RPC_PORT=6899 XDG_DATA_HOME="$TMP/data" bash "$ROOT/data/integrated-downloader.sh" --json limit \
+  | jq -e '.data.limit == "0"' > /dev/null
 
 echo "CLI media and management commands OK"

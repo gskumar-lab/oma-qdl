@@ -1,21 +1,31 @@
 #include "backend.h"
 
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
 #include <QTimer>
 
 Backend::Backend(QObject *parent) : QObject(parent) {
-    refresh();
+    // Headless CLI commands construct a QCoreApplication and never run an
+    // event loop, so there is no point starting a background snapshot there.
+    if (qobject_cast<QGuiApplication *>(QCoreApplication::instance()))
+        refresh();
 }
 
 Backend::~Backend() {
+    if (m_refreshProcess && m_refreshProcess->state() != QProcess::NotRunning) {
+        m_refreshProcess->kill();
+        m_refreshProcess->waitForFinished(1000);
+    }
     if (m_formatsProcess && m_formatsProcess->state() != QProcess::NotRunning) {
         m_formatsProcess->kill();
         m_formatsProcess->waitForFinished(1000);
@@ -104,8 +114,111 @@ void Backend::setBusy(bool busy) {
 }
 
 void Backend::refresh() {
-    setBusy(true);
+    // One snapshot at a time. Actions may request a refresh while a snapshot
+    // is still running; coalesce those into a single follow-up.
+    if (m_refreshProcess) {
+        m_refreshPending = true;
+        return;
+    }
+    startRefresh();
+}
 
+void Backend::startRefresh() {
+    const QString program = scriptPath();
+    if (program.isEmpty()) {
+        setBusy(false);
+        return;
+    }
+
+    setBusy(true);
+    auto *process = new QProcess(this);
+    m_refreshProcess = process;
+
+    auto finish = [this, process]() {
+        if (m_refreshProcess != process)
+            return false;
+        m_refreshProcess = nullptr;
+        process->deleteLater();
+        return true;
+    };
+
+    connect(process, &QProcess::errorOccurred, this, [this, finish] {
+        if (!finish())
+            return;
+        refreshLegacy();
+        if (m_refreshPending) {
+            m_refreshPending = false;
+            startRefresh();
+        } else {
+            setBusy(false);
+        }
+    });
+
+    connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+            [this, process, finish](int code, QProcess::ExitStatus status) {
+        if (!finish())
+            return;
+
+        const QByteArray output = process->readAllStandardOutput();
+        QJsonParseError parseError;
+        const QJsonDocument document = QJsonDocument::fromJson(output, &parseError);
+        const QJsonObject envelope = document.object();
+        if (code == 0 && status == QProcess::NormalExit &&
+            parseError.error == QJsonParseError::NoError && document.isObject() &&
+            envelope.value("ok").toBool(false) && envelope.value("data").isObject()) {
+            applySnapshot(envelope.value("data").toObject());
+        } else {
+            // Older script versions do not have the snapshot command.
+            refreshLegacy();
+        }
+
+        if (m_refreshPending) {
+            m_refreshPending = false;
+            startRefresh();
+        } else {
+            setBusy(false);
+        }
+    });
+
+    process->start("bash", {program, "--json", "snapshot"});
+}
+
+void Backend::applySnapshot(const QJsonObject &data) {
+    m_active = data.value("active").toArray().toVariantList();
+    emit activeChanged();
+
+    m_queue = data.value("queue").toArray().toVariantList();
+    emit queueChanged();
+
+    const QString limit = data.value("limit").toString("0");
+    if (limit != m_speedLimit) {
+        m_speedLimit = limit;
+        emit speedLimitChanged();
+    }
+
+    m_history = data.value("history").toArray().toVariantList();
+    emit historyChanged();
+
+    const QVariantList previous = m_completed;
+    const QVariantList next = data.value("completed").toArray().toVariantList();
+    if (m_haveCompletedSnapshot) {
+        QSet<QString> seen;
+        for (const auto &entry : previous)
+            seen.insert(entry.toMap().value("text").toString());
+        for (const auto &entry : next) {
+            const QString text = entry.toMap().value("text").toString();
+            if (!text.isEmpty() && !seen.contains(text)) {
+                seen.insert(text);
+                emit taskFinished(text);
+            }
+        }
+    }
+    m_completed = next;
+    m_haveCompletedSnapshot = true;
+    emit completedChanged();
+}
+
+void Backend::refreshLegacy() {
     QString error;
     const QJsonValue activeValue = data({"--json", "active"}, &error);
     if (error.isEmpty()) {
@@ -158,8 +271,6 @@ void Backend::refresh() {
         m_haveCompletedSnapshot = true;
         emit completedChanged();
     }
-
-    setBusy(false);
 }
 
 void Backend::runAction(const QStringList &args, const QString &message) {
@@ -388,4 +499,121 @@ void Backend::setSpeedLimit(const QString &value) {
         return;
     }
     runAction({"--json", "setlimit", speed}, tr("Speed limit set to %1").arg(speed));
+}
+
+QString Backend::logValue(const QString &text) {
+    const int separator = text.indexOf(" | ");
+    return separator >= 0 ? text.mid(separator + 3) : text;
+}
+
+QString Backend::resolveCompletedPath(const QVariantMap &item) const {
+    const QString stored = item.value("path").toString();
+    if (!stored.isEmpty() && QFileInfo::exists(stored))
+        return stored;
+
+    QString name = logValue(item.value("text").toString());
+    static const QRegularExpression more(QStringLiteral(" \\(\\+ \\d+ more\\)$"));
+    name.remove(more);
+    if (name.isEmpty())
+        return {};
+
+    QStringList roots;
+    // Tests and custom layouts can point the lookup at extra folders.
+    const QString overrides = qEnvironmentVariable("OMA_QDL_SEARCH_DIRS");
+    if (!overrides.isEmpty())
+        roots << overrides.split(QDir::listSeparator(), Qt::SkipEmptyParts);
+    roots << QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)
+          << QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)
+          << QStandardPaths::writableLocation(QStandardPaths::MusicLocation)
+          << QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    roots.removeAll(QString());
+
+    for (const QString &root : roots) {
+        const QString direct = root + "/" + name;
+        if (QFileInfo::exists(direct))
+            return direct;
+
+        // Media can be saved in a subfolder of the chosen destination.
+        const QDir directory(root);
+        const QStringList subdirectories = directory.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        for (const QString &subdirectory : subdirectories) {
+            const QString nested = root + "/" + subdirectory + "/" + name;
+            if (QFileInfo::exists(nested))
+                return nested;
+        }
+    }
+    return {};
+}
+
+void Backend::launch(const QString &target) {
+    const QString override = qEnvironmentVariable("OMA_QDL_OPEN");
+    const QString program = override.isEmpty() ? QStringLiteral("xdg-open") : override;
+    if (!QProcess::startDetached(program, {target}))
+        setStatus(tr("Could not open %1").arg(target));
+}
+
+void Backend::copyText(const QString &text) {
+    if (text.isEmpty()) {
+        setStatus(tr("Nothing to copy"));
+        return;
+    }
+    auto *gui = qobject_cast<QGuiApplication *>(QCoreApplication::instance());
+    if (!gui) {
+        setStatus(tr("Clipboard is not available"));
+        return;
+    }
+    gui->clipboard()->setText(text);
+    setStatus(tr("Copied to clipboard"));
+}
+
+void Backend::openCompleted(const QVariantMap &item) {
+    const QString path = resolveCompletedPath(item);
+    if (path.isEmpty()) {
+        setStatus(tr("File not found"));
+        return;
+    }
+    launch(path);
+    setStatus(tr("Opening %1").arg(QFileInfo(path).fileName()));
+}
+
+void Backend::revealCompleted(const QVariantMap &item) {
+    const QString path = resolveCompletedPath(item);
+    if (path.isEmpty()) {
+        setStatus(tr("File not found"));
+        return;
+    }
+    const QFileInfo info(path);
+    launch(info.isDir() ? info.absoluteFilePath() : info.absolutePath());
+    setStatus(tr("Showing %1").arg(info.fileName()));
+}
+
+void Backend::copyCompleted(const QVariantMap &item) {
+    QString value = resolveCompletedPath(item);
+    if (value.isEmpty())
+        value = logValue(item.value("text").toString());
+    copyText(value);
+}
+
+void Backend::openHistory(const QVariantMap &item) {
+    const QString value = logValue(item.value("text").toString());
+    if (value.isEmpty()) {
+        setStatus(tr("Nothing to open"));
+        return;
+    }
+    if (QFileInfo::exists(value)) {
+        launch(value);
+        setStatus(tr("Opening %1").arg(QFileInfo(value).fileName()));
+        return;
+    }
+    if (value.startsWith("http://") || value.startsWith("https://") ||
+        value.startsWith("ftp://") || value.startsWith("magnet:")) {
+        launch(value);
+        setStatus(tr("Opening link"));
+        return;
+    }
+    setStatus(tr("File not found"));
+}
+
+void Backend::copyHistory(const QVariantMap &item) {
+    copyText(logValue(item.value("text").toString()));
 }

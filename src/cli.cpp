@@ -61,7 +61,8 @@ int runCli(Backend &backend, const QStringList &arguments) {
     QStringList scriptArgs{"--json", command};
     if (command == "queue")
         scriptArgs[1] = "queue";
-    else if (command == "completed" || command == "active" || command == "history" || command == "limit")
+    else if (command == "completed" || command == "active" || command == "history" ||
+             command == "limit" || command == "snapshot")
         scriptArgs[1] = command;
     else if (command == "formats") {
         if (args.isEmpty())

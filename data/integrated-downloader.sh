@@ -4,7 +4,7 @@
 # CONFIGURATION & INITIALIZATION
 # ==========================================
 # Patched rewrite of 3.0.1. See README.md in this directory.
-VERSION="3.6.1"
+VERSION="3.7.0"
 QDL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/qdl"
 TEMP_DIR="$QDL_DIR/temp"
 YT_TMP_BASE="$QDL_DIR/yt-dlp"
@@ -14,13 +14,15 @@ SESSION_FILE="$QDL_DIR/session.txt"
 HISTORY_FILE="$QDL_DIR/history.log"
 CANCELED_FILE="$QDL_DIR/canceled.txt"
 COMPLETED_FILE="$QDL_DIR/completed.log"
+COMPLETED_PATHS_FILE="$QDL_DIR/completed_paths.log"
+SPEED_LIMIT_FILE="$QDL_DIR/speed_limit"
 HOOK_SCRIPT="$QDL_DIR/on_complete.sh"
 
 RPC_SECRET="${QDL_RPC_SECRET:-qdl-secret-123}"
-RPC_PORT="6800"
+RPC_PORT="${QDL_RPC_PORT:-6800}"
 
 mkdir -p "$QDL_DIR" "$TEMP_DIR" "$YT_TMP_BASE" "$DL_DIR"
-touch "$SESSION_FILE" "$HISTORY_FILE" "$CANCELED_FILE" "$COMPLETED_FILE"
+touch "$SESSION_FILE" "$HISTORY_FILE" "$CANCELED_FILE" "$COMPLETED_FILE" "$COMPLETED_PATHS_FILE"
 
 export FZF_DEFAULT_OPTS="${FZF_DEFAULT_OPTS:-} --height=12 --border=rounded --color=border:cyan --info=hidden --ansi"
 
@@ -82,7 +84,12 @@ safe_move_item() {
         while [[ -e "$dest_dir/$base ($n)$ext" ]]; do n=$((n + 1)); done
         dest="$dest_dir/$base ($n)$ext"
     fi
-    mv -- "$src" "$dest"
+    if mv -- "$src" "$dest"; then
+        # Callers use the printed destination to record where the file landed.
+        printf '%s\n' "$dest"
+    else
+        return 1
+    fi
 }
 
 generate_hook_script() {
@@ -108,6 +115,7 @@ if [ "\$NUM" -gt 0 ] && [ -e "\$FILE" ]; then
     # silently deleted.
     shopt -s dotglob nullglob
     MOVE_FAILED=0
+    FIRST_DEST=""
     for SRC in "\$ISOLATED_DIR"/*; do
         [ -e "\$SRC" ] || continue
         NAME=\$(basename "\$SRC")
@@ -122,7 +130,11 @@ if [ "\$NUM" -gt 0 ] && [ -e "\$FILE" ]; then
             while [ -e "$DL_DIR/\${BASE} (\${N})\${EXT}" ]; do N=\$((N + 1)); done
             DEST="$DL_DIR/\${BASE} (\${N})\${EXT}"
         fi
-        if ! mv -- "\$SRC" "\$DEST"; then MOVE_FAILED=1; fi
+        if mv -- "\$SRC" "\$DEST"; then
+            [ -z "\$FIRST_DEST" ] && FIRST_DEST="\$DEST"
+        else
+            MOVE_FAILED=1
+        fi
     done
     shopt -u dotglob nullglob
 
@@ -131,7 +143,9 @@ if [ "\$NUM" -gt 0 ] && [ -e "\$FILE" ]; then
         rm -rf "\$ISOLATED_DIR"
     fi
 
-    echo "\$(date '+%Y-%m-%d %H:%M:%S') | \$LOG_NAME" >> "$COMPLETED_FILE"
+    LOG_LINE="\$(date '+%Y-%m-%d %H:%M:%S') | \$LOG_NAME"
+    echo "\$LOG_LINE" >> "$COMPLETED_FILE"
+    [ -n "\$FIRST_DEST" ] && printf '%s\t%s\n' "\$LOG_LINE" "\$FIRST_DEST" >> "$COMPLETED_PATHS_FILE"
     if command -v notify-send &> /dev/null; then
         notify-send --app-name=oma-qdl --icon=oma-qdl --expire-time=5000 --hint="string:x-canonical-private-synchronous:oma-qdl-complete" "Download Complete" "\$LOG_NAME"
     fi
@@ -160,7 +174,14 @@ start_daemon() {
     # path (-a) before the TUI has ever been launched.
     generate_hook_script
     setsid aria2c --dir="$TEMP_DIR" --input-file="$SESSION_FILE" --save-session="$SESSION_FILE" --save-session-interval=10 --enable-rpc=true --rpc-listen-port="$RPC_PORT" --rpc-secret="$RPC_SECRET" --on-download-complete="$HOOK_SCRIPT" --max-concurrent-downloads=3 --quiet=true < /dev/null > "$QDL_DIR/aria2.log" 2>&1 &
-    for _ in {1..20}; do if is_daemon_running; then return 0; fi; sleep 0.2; done
+    for _ in {1..20}; do
+        if is_daemon_running; then
+            # Re-apply the saved limit: aria2 does not remember it across runs.
+            apply_limit_to_daemon "$(read_saved_limit)"
+            return 0
+        fi
+        sleep 0.2
+    done
 }
 
 check_daemon_shutdown() {
@@ -236,7 +257,7 @@ add_standard_download() {
 
 run_ytdlp_download() {
     local tmp_dir="$1"
-    local url save_path file move_failed=0 name display_name="" media_count=0 log_name
+    local url save_path file move_failed=0 name display_name="" display_path="" media_count=0 log_name log_line
     url=$(cat "$tmp_dir/url.txt")
     save_path=$(cat "$tmp_dir/save_path.txt")
 
@@ -253,13 +274,17 @@ run_ytdlp_download() {
         shopt -s dotglob nullglob
         for file in "$tmp_dir/data/"*; do
             name=$(basename "$file")
-            if safe_move_item "$file" "$save_path"; then
+            local destination
+            if destination=$(safe_move_item "$file" "$save_path"); then
                 # Sidecars (subtitles, descriptions, thumbnails) must not hide
                 # the actual media file name in the Completed list.
                 case "$name" in
                     *.vtt|*.srt|*.ass|*.description|*.json|*.jpg|*.jpeg|*.png|*.webp) ;;
                     *) media_count=$((media_count + 1))
-                       [[ -z "$display_name" ]] && display_name="$name" ;;
+                       if [[ -z "$display_name" ]]; then
+                           display_name="$name"
+                           display_path="$destination"
+                       fi ;;
                 esac
             else
                 move_failed=1
@@ -268,12 +293,17 @@ run_ytdlp_download() {
         shopt -u dotglob nullglob
 
         # Keep leftovers if anything could not be moved, for manual recovery.
+        # Leave the directory before deleting it so later commands do not run
+        # with a removed working directory.
+        cd "$QDL_DIR" || cd /
         [[ $move_failed -eq 0 ]] && rm -rf "$tmp_dir"
 
         log_name="$display_name"
         [[ -z "$log_name" ]] && log_name="[YT-DLP] Video Processed"
         [[ $media_count -gt 1 ]] && log_name="$log_name (+ $((media_count - 1)) more)"
-        echo "$(date '+%Y-%m-%d %H:%M:%S') | $log_name" >> "$COMPLETED_FILE"
+        log_line="$(date '+%Y-%m-%d %H:%M:%S') | $log_name"
+        echo "$log_line" >> "$COMPLETED_FILE"
+        [[ -n "$display_path" ]] && printf '%s\t%s\n' "$log_line" "$display_path" >> "$COMPLETED_PATHS_FILE"
         notify complete "Download Complete" "$log_name"
     fi
 }
@@ -663,6 +693,22 @@ json_lines() {
     if ((${#items[@]} > 0)); then printf '%s\n' "${items[@]}" | jq -s '.'; else echo '[]'; fi
 }
 
+# Completed entries carry the destination path recorded at completion time so
+# the GUI can open or reveal the file without guessing.
+json_completed() {
+    local line path items=()
+    [[ -f "$COMPLETED_FILE" ]] || { echo '[]'; return; }
+    while IFS= read -r line; do
+        [[ -z "$line" ]] && continue
+        path=""
+        if [[ -f "$COMPLETED_PATHS_FILE" ]]; then
+            path=$(awk -v key="$line" 'index($0, key "\t") == 1 { sub(/^[^\t]*\t/, ""); found = $0 } END { print found }' "$COMPLETED_PATHS_FILE")
+        fi
+        items+=("$(jq -n --arg text "$line" --arg path "$path" '{text: $text, path: $path}')")
+    done < "$COMPLETED_FILE"
+    if ((${#items[@]} > 0)); then printf '%s\n' "${items[@]}" | jq -s '.'; else echo '[]'; fi
+}
+
 # Exact fixed-string line removal, used by the log screens in the GUI.
 delete_log_line() {
     local file="$1" line="$2" tmp="${file}.tmp"
@@ -671,10 +717,57 @@ delete_log_line() {
     mv "$tmp" "$file"
 }
 
+# Remove the path record that belongs to an exact completed log line.
+delete_completed_path() {
+    local line="$1" tmp="${COMPLETED_PATHS_FILE}.tmp"
+    [[ -f "$COMPLETED_PATHS_FILE" ]] || return 0
+    awk -v key="$line" 'index($0, key "\t") != 1' "$COMPLETED_PATHS_FILE" > "$tmp"
+    mv "$tmp" "$COMPLETED_PATHS_FILE"
+}
+
+# aria2 canonicalizes limits to bytes. Store that same form so the GUI can show
+# a consistent value whether or not the daemon is currently running.
+normalize_limit() {
+    awk -v value="$1" 'BEGIN {
+        number = value
+        multiplier = 1
+        if (value ~ /[Mm]$/) { sub(/[Mm]$/, "", number); multiplier = 1048576 }
+        else if (value ~ /[Kk]$/) { sub(/[Kk]$/, "", number); multiplier = 1024 }
+        printf "%.0f\n", number * multiplier
+    }'
+}
+
+read_saved_limit() {
+    local value
+    value=$(cat "$SPEED_LIMIT_FILE" 2>/dev/null)
+    [[ -n "$value" ]] && echo "$value" || echo "0"
+}
+
+apply_limit_to_daemon() {
+    local value="$1" payload
+    [[ -n "$value" && "$value" != "0" ]] || return 0
+    payload=$(jq -n --arg token "token:$RPC_SECRET" --arg sp "$value" '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.changeGlobalOption", "params":[$token, {"max-overall-download-limit": $sp}]}')
+    curl -s --connect-timeout 1 --max-time 2 -d "$payload" "http://localhost:$RPC_PORT/jsonrpc" > /dev/null
+}
+
+# Validate, normalize, persist, and apply when the daemon is already running.
+set_speed_limit() {
+    local input="$1" value
+    [[ "$input" =~ ^[0-9]+([.][0-9]+)?[KMkm]?$ ]] || return 1
+    value=$(normalize_limit "$input")
+    printf '%s\n' "$value" > "$SPEED_LIMIT_FILE"
+    if is_daemon_running; then
+        apply_limit_to_daemon "$value"
+    fi
+}
+
 get_speed_limit() {
     local value
-    value=$(curl -s -d '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.getGlobalOption", "params":["token:'"$RPC_SECRET"'"]}' "http://localhost:$RPC_PORT/jsonrpc" | jq -r '.result."max-overall-download-limit" // "0"')
-    [[ -n "$value" ]] && echo "$value" || echo "0"
+    if is_daemon_running; then
+        value=$(curl -s --connect-timeout 1 --max-time 2 -d '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.getGlobalOption", "params":["token:'"$RPC_SECRET"'"]}' "http://localhost:$RPC_PORT/jsonrpc" | jq -r '.result."max-overall-download-limit" // empty')
+        [[ -n "$value" ]] && { echo "$value"; return; }
+    fi
+    read_saved_limit
 }
 
 control_task() {
@@ -808,7 +901,15 @@ if [[ $# -gt 0 ]]; then
                     active) json_ok "$(json_active)" ;;
                     queue|incomplete) json_ok "$(json_incomplete)" ;;
                     history) json_ok "$(json_lines "$HISTORY_FILE")" ;;
-                    completed) json_ok "$(json_lines "$COMPLETED_FILE")" ;;
+                    completed) json_ok "$(json_completed)" ;;
+                    snapshot)
+                        json_ok "$(jq -n \
+                            --argjson active "$(json_active)" \
+                            --argjson queue "$(json_incomplete)" \
+                            --arg limit "$(get_speed_limit)" \
+                            --argjson history "$(json_lines "$HISTORY_FILE")" \
+                            --argjson completed "$(json_completed)" \
+                            '{active: $active, queue: $queue, limit: $limit, history: $history, completed: $completed}')" ;;
                     history_clear)
                         [[ -n "$2" ]] || json_fail "--json history_clear needs a line"
                         delete_log_line "$HISTORY_FILE" "$2"
@@ -816,6 +917,7 @@ if [[ $# -gt 0 ]]; then
                     completed_clear)
                         [[ -n "$2" ]] || json_fail "--json completed_clear needs a line"
                         delete_log_line "$COMPLETED_FILE" "$2"
+                        delete_completed_path "$2"
                         json_done ;;
                     add)
                         [[ -n "$2" ]] || json_fail "--json add needs a URL"
@@ -847,10 +949,8 @@ if [[ $# -gt 0 ]]; then
                         json_done ;;
                     limit) json_ok "$(jq -n --arg limit "$(get_speed_limit)" '{limit: $limit}')" ;;
                     setlimit)
-                        [[ -n "$2" && "$2" =~ ^[0-9]+([.][0-9]+)?[KMkm]?$ ]] || json_fail "Invalid speed limit"
-                        if ! is_daemon_running; then start_daemon; fi
-                        limit_payload=$(jq -n --arg token "token:$RPC_SECRET" --arg sp "$2" '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.changeGlobalOption", "params":[$token, {"max-overall-download-limit": $sp}]}')
-                        curl -s -d "$limit_payload" "http://localhost:$RPC_PORT/jsonrpc" > /dev/null
+                        [[ -n "$2" ]] || json_fail "Invalid speed limit"
+                        set_speed_limit "$2" || json_fail "Invalid speed limit"
                         json_done ;;
                     *) json_fail "Unknown JSON command: $sub" ;;
                 esac
@@ -1092,13 +1192,15 @@ start_tui() {
                 ;;
 
             *7.*)
-                if ! is_daemon_running; then start_daemon; fi
-                local CURRENT_LIMIT=$(curl -s -d '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.getGlobalOption", "params":["token:'"$RPC_SECRET"'"]}' "http://localhost:$RPC_PORT/jsonrpc" | jq -r '.result."max-overall-download-limit"')
+                local CURRENT_LIMIT=$(get_speed_limit)
                 [[ "$CURRENT_LIMIT" == "0" ]] && local STATUS="Unlimited" || local STATUS="${CURRENT_LIMIT}"
                 local SPEED=$(echo "" | fzf --print-query --prompt="Speed Limit (Current: $STATUS) e.g., 2M, 500K, 0 (Esc to cancel) ❯ " --bind="esc:abort" | head -n 1)
-                if [[ -n "$SPEED" && "$SPEED" =~ ^[0-9]+([.][0-9]+)?[KMkm]?$ ]]; then
-                    local payload=$(jq -n --arg token "token:$RPC_SECRET" --arg sp "$SPEED" '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.changeGlobalOption", "params":[$token, {"max-overall-download-limit": $sp}]}')
-                    curl -s -d "$payload" "http://localhost:$RPC_PORT/jsonrpc" > /dev/null
+                if [[ -n "$SPEED" ]]; then
+                    if set_speed_limit "$SPEED"; then
+                        echo "✔ Speed limit saved."
+                    else
+                        echo "✖ Invalid speed limit."
+                    fi
                 fi
                 ;;
 
