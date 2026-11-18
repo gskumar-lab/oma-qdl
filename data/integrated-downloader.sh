@@ -4,7 +4,7 @@
 # CONFIGURATION & INITIALIZATION
 # ==========================================
 # Patched rewrite of 3.0.1. See README.md in this directory.
-VERSION="3.4.0"
+VERSION="3.5.0"
 QDL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/qdl"
 TEMP_DIR="$QDL_DIR/temp"
 YT_TMP_BASE="$QDL_DIR/yt-dlp"
@@ -453,35 +453,68 @@ json_formats() {
 # One yt-dlp job as a JSON object. The PID file is authoritative: pgrep would
 # match unrelated processes and break as soon as the command line changes.
 json_task_from_yt_dir() {
-    local d="$1" pid name="Metadata pending..." pct=0 spd="N/A" eta="N/A"
+    local d="$1" pid name="" pct spd="N/A" eta="N/A" dest latest datafile info
     pid=$(get_ytdlp_pid "$d") || return 1
+
     if [[ -f "$d/progress.log" ]]; then
-        local dest latest
-        dest=$(grep "^\[download\] Destination:" "$d/progress.log" | tail -n 1 | sed 's/.*Destination: //')
+        # yt-dlp uses "Destination:" for direct downloads and "Merging formats
+        # into" when it combines separate video/audio streams.
+        dest=$(grep -E 'Destination:|Merging formats into' "$d/progress.log" | tail -n 1 \
+               | sed -E 's/^.*(Destination:|Merging formats into) //; s/^"//; s/"$//')
         [[ -n "$dest" ]] && name=$(basename "$dest")
-        latest=$(grep "^\[download\].*%" "$d/progress.log" | tail -n 1)
+
+        latest=$(grep -E '^\[[^]]+\].*%' "$d/progress.log" | tail -n 1)
         if [[ -n "$latest" ]]; then
-            pct=$(echo "$latest" | sed -n 's/.* \([0-9.]*\)%.*/\1/p')
-            spd=$(echo "$latest" | sed -n 's/.*at \([^ ]*\).*/\1/p')
-            eta=$(echo "$latest" | sed -n 's/.*ETA \([^ ]*\).*/\1/p')
+            pct=$(printf '%s' "$latest" | sed -nE 's/.* ([0-9]+([.][0-9]+)?)%.*/\1/p' | tail -n 1)
+            spd=$(printf '%s' "$latest" | sed -nE 's/.* at +([^ ]+).*/\1/p' | tail -n 1)
+            eta=$(printf '%s' "$latest" | sed -nE 's/.* ETA ([^ ]+).*/\1/p' | tail -n 1)
         fi
     fi
+
+    # A partial file already in the job directory is also a valid name when
+    # the log has not printed a Destination line yet.
+    if [[ -z "$name" ]]; then
+        datafile=$(find "$d/data" -maxdepth 1 -type f -printf '%f\n' 2>/dev/null | head -n 1)
+        [[ -n "$datafile" ]] && name="$datafile"
+    fi
+
+    [[ "$pct" =~ ^[0-9]+([.][0-9]+)?$ ]] || pct=0
+    if [[ -n "$name" ]]; then
+        info="Downloading"
+    else
+        name="Waiting for metadata…"
+        info="Waiting for metadata…"
+    fi
+
     jq -n --arg id "YTDLP-$pid" --arg kind yt --arg name "$name" \
-        --argjson progress "${pct:-0}" --arg speed "${spd:-N/A}" --arg eta "${eta:-N/A}" \
-        '{id: $id, kind: $kind, name: $name, progress: $progress, speed: $speed, eta: $eta}'
+        --arg info "$info" --arg error "" --arg speed "${spd:-N/A}" --arg eta "${eta:-N/A}" \
+        --arg job "$d" --argjson progress "${pct:-0}" \
+        '{id: $id, kind: $kind, name: $name, progress: $progress, speed: $speed, eta: $eta,
+          state: "running", info: $info, error: $error, total: 0, completed: 0, job: $job}'
 }
 
 json_active() {
     local resp aria item items=()
     resp=$(curl -s --connect-timeout 1 -d '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.tellActive", "params":["token:'"$RPC_SECRET"'"]}' "http://localhost:$RPC_PORT/jsonrpc")
-    aria=$(echo "$resp" | jq -c '[.result // [] | .[] | {
-        id: .gid,
-        kind: "aria2",
-        name: (if (.files[0].path // "") != "" then (.files[0].path | split("/") | last) elif (.bittorrent.info.name // "") != "" then .bittorrent.info.name else "Metadata pending" end),
-        progress: (if ((.totalLength | tonumber) > 0) then (((.completedLength | tonumber) / (.totalLength | tonumber) * 100) | floor) else 0 end),
-        speed: (((.downloadSpeed | tonumber) / 1024) | floor),
-        eta: (if ((.downloadSpeed | tonumber) > 0) then ((((.totalLength | tonumber) - (.completedLength | tonumber)) / (.downloadSpeed | tonumber)) | floor) else 0 end)
-    }]')
+    aria=$(echo "$resp" | jq -c '[.result // [] | .[]? |
+        (if ((.totalLength | tonumber) > 0) then (((.completedLength | tonumber) / (.totalLength | tonumber) * 100)) else 0 end) as $progress |
+        (if ((.files[0].path // "") != "") or ((.bittorrent.info.name // "") != "") then "Downloading" else "Waiting for metadata…" end) as $info |
+        {
+            id: .gid,
+            kind: "aria2",
+            name: (if (.files[0].path // "") != "" then (.files[0].path | split("/") | last)
+                   elif (.bittorrent.info.name // "") != "" then .bittorrent.info.name
+                   else "Waiting for metadata…" end),
+            progress: $progress,
+            speed: (((.downloadSpeed | tonumber) / 1024) | floor),
+            eta: (if ((.downloadSpeed | tonumber) > 0) then ((((.totalLength | tonumber) - (.completedLength | tonumber)) / (.downloadSpeed | tonumber)) | floor) else 0 end),
+            state: (.status // "active"),
+            info: $info,
+            error: (.errorMessage // ""),
+            total: (.totalLength | tonumber),
+            completed: (.completedLength | tonumber)
+        }
+    ] | map(select((.state // "") != "complete" and (.state // "") != "error" and (.state // "") != "removed"))')
     [[ -z "$aria" ]] && aria='[]'
 
     shopt -s nullglob

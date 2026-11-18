@@ -17,7 +17,7 @@ private slots:
         const QString script = dir.filePath("downloader.sh");
         const QString body = R"sh(#!/bin/sh
 case "$2" in
-  active) echo '{"ok":true,"data":[{"id":"GID1","kind":"aria2","name":"movie.mkv","progress":42,"speed":100,"eta":"1m"}]}' ;;
+  active) echo '{"ok":true,"data":[{"id":"GID1","kind":"aria2","name":"movie.mkv","progress":42,"speed":100,"eta":"1m","state":"active","info":"Downloading","total":1024,"completed":430,"error":""}]}' ;;
   queue) echo '{"ok":true,"data":[{"id":"ytjob","kind":"ytjob","label":"job_x","detail":"url","job":"/tmp/job_x"}]}' ;;
   limit) echo '{"ok":true,"data":{"limit":"2M"}}' ;;
   history) echo '{"ok":true,"data":[{"text":"a past download"}]}' ;;
@@ -35,6 +35,10 @@ esac
         QCOMPARE(backend.history().size(), 1);
         QCOMPARE(backend.completed().size(), 1);
         QCOMPARE(backend.speedLimit(), QString("2M"));
+        const QVariantMap task = backend.active().first().toMap();
+        QCOMPARE(task.value("total").toInt(), 1024);
+        QCOMPARE(task.value("state").toString(), QString("active"));
+        QCOMPARE(task.value("info").toString(), QString("Downloading"));
 
         backend.add("https://example.com/file.iso");
         QCOMPARE(backend.status(), QString("Download queued"));
@@ -148,6 +152,35 @@ esac
             "--json history_clear h2",
             "--json completed_clear c1"
         }));
+        qunsetenv("OMA_QDL_SCRIPT");
+    }
+
+    void backendAnnouncesNewCompletedEntries()
+    {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        const QString response = dir.filePath("completed.json");
+        QVERIFY(write(response, "{\"ok\":true,\"data\":[{\"text\":\"old item\"}]}\n"));
+
+        QFile file(script);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("#!/bin/sh\n"
+                   "case \"$2\" in\n"
+                   "  active|queue|history) echo '{\"ok\":true,\"data\":[]}';;\n"
+                   "  limit) echo '{\"ok\":true,\"data\":{\"limit\":\"0\"}}';;\n"
+                   "  completed) cat '" + response.toUtf8() + "';;\n"
+                   "  *) echo '{\"ok\":true}';;\n"
+                   "esac\n");
+        file.close();
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+
+        Backend backend;
+        QSignalSpy finished(&backend, &Backend::taskFinished);
+        QVERIFY(write(response, "{\"ok\":true,\"data\":[{\"text\":\"old item\"},{\"text\":\"new item\"}]}\n"));
+        backend.refresh();
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(finished.takeFirst().at(0).toString(), QString("new item"));
         qunsetenv("OMA_QDL_SCRIPT");
     }
 

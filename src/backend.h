@@ -69,6 +69,7 @@ signals:
     void busyChanged();
     void formatsReady(const QVariantList &formats);
     void formatsFailed(const QString &error);
+    void taskFinished(const QString &text);
 
 private:
     QJsonValue data(const QStringList &args, QString *error, int timeoutMs = 15000);
@@ -81,6 +82,7 @@ private:
     QVariantList m_queue;
     QVariantList m_history;
     QVariantList m_completed;
+    bool m_haveCompletedSnapshot = false;
     QString m_status;
     QString m_speedLimit = "0";
     bool m_busy = false;

@@ -23,6 +23,7 @@ ApplicationWindow {
     property var videoFormats: []
     property var audioFormats: []
     property string mediaError: ""
+    property string completionMessage: ""
 
     property var selectedActive: ({})
     property var selectedQueue: ({})
@@ -37,15 +38,39 @@ ApplicationWindow {
     function keyQueue(item) { return String(item.kind || "") + "|" + String(item.job || item.detail || "") }
     function keyText(item) { return String(item.text || "") }
 
+    // Assigning through win[mapName] does not notify QML bindings, so use
+    // explicit setters for every selection map.
+    function getSelection(mapName) {
+        switch (mapName) {
+        case "selectedActive": return win.selectedActive
+        case "selectedQueue": return win.selectedQueue
+        case "selectedHistory": return win.selectedHistory
+        default: return win.selectedCompleted
+        }
+    }
+
+    function setSelection(mapName, map) {
+        switch (mapName) {
+        case "selectedActive": win.selectedActive = map; break
+        case "selectedQueue": win.selectedQueue = map; break
+        case "selectedHistory": win.selectedHistory = map; break
+        default: win.selectedCompleted = map
+        }
+    }
+
     function toggle(mapName, key) {
         if (!key)
             return
-        var map = win[mapName]
+        var map = getSelection(mapName)
         if (map[key])
             delete map[key]
         else
             map[key] = true
-        win[mapName] = map
+        setSelection(mapName, map)
+    }
+
+    function isSelected(mapName, key) {
+        return !!getSelection(mapName)[key]
     }
 
     function selectedKeys(map) {
@@ -79,7 +104,7 @@ ApplicationWindow {
         var texts = []
         for (var i = 0; i < list.length; ++i) {
             var text = win.keyText(list[i])
-            if (selected[text]) texts.push(text)
+            if (selected && selected[text]) texts.push(text)
         }
         return texts
     }
@@ -94,10 +119,10 @@ ApplicationWindow {
     }
 
     function syncAfterRefresh() {
-        selectedActive = pruneSelection(selectedActive, backend.active, function (item) { return win.keyActive(item) })
-        selectedQueue = pruneSelection(selectedQueue, backend.queue, function (item) { return win.keyQueue(item) })
-        selectedHistory = pruneSelection(selectedHistory, backend.history, function (item) { return win.keyText(item) })
-        selectedCompleted = pruneSelection(selectedCompleted, backend.completed, function (item) { return win.keyText(item) })
+        setSelection("selectedActive", pruneSelection(win.selectedActive, backend.active, function (item) { return win.keyActive(item) }))
+        setSelection("selectedQueue", pruneSelection(win.selectedQueue, backend.queue, function (item) { return win.keyQueue(item) }))
+        setSelection("selectedHistory", pruneSelection(win.selectedHistory, backend.history, function (item) { return win.keyText(item) }))
+        setSelection("selectedCompleted", pruneSelection(win.selectedCompleted, backend.completed, function (item) { return win.keyText(item) }))
         rebuildViews()
     }
 
@@ -186,10 +211,10 @@ ApplicationWindow {
             var key = keyFn(list[i])
             if (key) map[key] = true
         }
-        win[currentMapName()] = map
+        setSelection(currentMapName(), map)
     }
 
-    function clearSelection() { win[currentMapName()] = ({}) }
+    function clearSelection() { setSelection(currentMapName(), ({})) }
 
     function speedText(task) {
         var speed = task.speed
@@ -211,6 +236,37 @@ ApplicationWindow {
             return Math.floor(eta / 3600) + "h " + Math.floor((eta % 3600) / 60) + "m"
         }
         return eta || "?"
+    }
+
+    function formatBytes(value) {
+        var bytes = Number(value || 0)
+        if (bytes <= 0) return "0 B"
+        var units = ["B", "KiB", "MiB", "GiB", "TiB"]
+        var index = 0
+        while (bytes >= 1024 && index < units.length - 1) {
+            bytes /= 1024
+            ++index
+        }
+        return (index === 0 ? bytes.toFixed(0) : bytes.toFixed(1)) + " " + units[index]
+    }
+
+    function taskState(task) {
+        var error = String(task.error || "")
+        if (error) return qsTr("Error: %1").arg(error)
+        var info = String(task.info || "")
+        if (info) return info
+        var state = String(task.state || "")
+        return state ? state.charAt(0).toUpperCase() + state.slice(1) : qsTr("Downloading")
+    }
+
+    function taskDetail(task) {
+        var parts = []
+        if (task.id) parts.push(qsTr("ID: %1").arg(String(task.id)))
+        var total = Number(task.total || 0), completed = Number(task.completed || 0)
+        if (total > 0) parts.push(formatBytes(completed) + " / " + formatBytes(total))
+        parts.push(qsTr("Speed: %1").arg(win.speedText(task)))
+        parts.push(qsTr("ETA: %1").arg(win.etaText(task)))
+        return parts.join(" · ")
     }
 
     function queueTitle(item) {
@@ -298,6 +354,16 @@ ApplicationWindow {
             audioFormats = []
             mediaError = message
         }
+        function onTaskFinished(text) {
+            win.completionMessage = text
+            completionTimer.restart()
+        }
+    }
+
+    Timer {
+        id: completionTimer
+        interval: 5000
+        onTriggered: win.completionMessage = ""
     }
 
     Component.onCompleted: win.syncAfterRefresh()
@@ -435,9 +501,11 @@ ApplicationWindow {
                 BusyIndicator { running: backend.busy; visible: backend.busy }
                 Label {
                     Layout.fillWidth: true
-                    text: backend.status
+                    text: win.completionMessage
+                          ? qsTr("Completed: %1").arg(win.completionMessage)
+                          : backend.status
                     elide: Text.ElideRight
-                    color: theme.accent
+                    color: win.completionMessage ? "#7ee787" : theme.accent
                 }
                 Label { text: "?" }
             }
@@ -530,23 +598,34 @@ ApplicationWindow {
 
                             delegate: Item {
                                 width: ListView.view.width
-                                height: 116
+                                height: 126
+                                property bool selected: win.isSelected("selectedActive", win.keyActive(model))
 
                                 Rectangle {
                                     anchors.fill: parent
-                                    color: "#18181b"
+                                    color: parent.selected ? "#242430" : "#18181b"
                                     radius: Math.min(6, theme.radius)
+                                    border.width: parent.selected ? 1 : 0
+                                    border.color: theme.accent
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: win.toggle("selectedActive", win.keyActive(model))
                                 }
 
                                 CheckBox {
+                                    z: 1
                                     anchors.left: parent.left
                                     anchors.leftMargin: 8
                                     anchors.verticalCenter: parent.verticalCenter
-                                    checked: !!win.selectedActive[win.keyActive(model)]
+                                    checked: parent.selected
                                     onClicked: win.toggle("selectedActive", win.keyActive(model))
                                 }
 
                                 ColumnLayout {
+                                    z: 1
                                     anchors.fill: parent
                                     anchors.leftMargin: 48
                                     anchors.rightMargin: 12
@@ -568,7 +647,7 @@ ApplicationWindow {
                                             font.pixelSize: 11
                                         }
                                         Label {
-                                            text: String(Math.round(model.progress || 0)) + "%"
+                                            text: Math.round(Number(model.progress || 0)) + "%"
                                             font.pixelSize: 11
                                             color: "#aaa"
                                         }
@@ -576,7 +655,10 @@ ApplicationWindow {
 
                                     ProgressBar {
                                         Layout.fillWidth: true
-                                        value: Math.min(1, Math.max(0, (model.progress || 0) / 100))
+                                        from: 0
+                                        to: 100
+                                        value: Math.min(100, Math.max(0, Number(model.progress || 0)))
+                                        indeterminate: Number(model.total || 0) <= 0 && Number(model.progress || 0) <= 0
                                         Material.accent: theme.accent
                                         Behavior on value { NumberAnimation { duration: 200 } }
                                     }
@@ -585,12 +667,9 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         Label {
                                             Layout.fillWidth: true
-                                            text: qsTr("ID: %1 · Speed: %2 · ETA: %3")
-                                                  .arg(String(model.id || ""))
-                                                  .arg(win.speedText(model))
-                                                  .arg(win.etaText(model))
+                                            text: win.taskState(model) + " · " + win.taskDetail(model)
                                             elide: Text.ElideRight
-                                            color: "#aaa"
+                                            color: model.error ? "#ff8888" : "#aaa"
                                             font.pixelSize: 11
                                         }
                                         Button {
@@ -667,23 +746,34 @@ ApplicationWindow {
 
                             delegate: Item {
                                 width: ListView.view.width
-                                height: 84
+                                height: 88
+                                property bool selected: win.isSelected("selectedQueue", win.keyQueue(model))
 
                                 Rectangle {
                                     anchors.fill: parent
-                                    color: "#18181b"
+                                    color: parent.selected ? "#242430" : "#18181b"
                                     radius: Math.min(6, theme.radius)
+                                    border.width: parent.selected ? 1 : 0
+                                    border.color: theme.accent
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: win.toggle("selectedQueue", win.keyQueue(model))
                                 }
 
                                 CheckBox {
+                                    z: 1
                                     anchors.left: parent.left
                                     anchors.leftMargin: 8
                                     anchors.verticalCenter: parent.verticalCenter
-                                    checked: !!win.selectedQueue[win.keyQueue(model)]
+                                    checked: parent.selected
                                     onClicked: win.toggle("selectedQueue", win.keyQueue(model))
                                 }
 
                                 RowLayout {
+                                    z: 1
                                     anchors.fill: parent
                                     anchors.leftMargin: 48
                                     anchors.rightMargin: 12
@@ -763,40 +853,46 @@ ApplicationWindow {
 
                             delegate: Item {
                                 width: ListView.view.width
-                                height: 52
+                                height: 56
+                                property bool selected: win.isSelected("selectedHistory", win.keyText(model))
 
                                 Rectangle {
                                     anchors.fill: parent
-                                    color: "#18181b"
+                                    color: parent.selected ? "#242430" : "#18181b"
                                     radius: Math.min(4, theme.radius)
+                                    border.width: parent.selected ? 1 : 0
+                                    border.color: theme.accent
                                 }
-                                CheckBox {
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: 8
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    checked: !!win.selectedHistory[win.keyText(model)]
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
                                     onClicked: win.toggle("selectedHistory", win.keyText(model))
                                 }
-                                Label {
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: 48
-                                    anchors.right: clearHistoryButton.left
+
+                                RowLayout {
+                                    z: 1
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 6
                                     anchors.rightMargin: 8
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    elide: Text.ElideRight
-                                    text: model.text || ""
-                                    color: "#bbb"
-                                    font.family: "monospace"
-                                    font.pixelSize: 12
-                                }
-                                Button {
-                                    id: clearHistoryButton
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: 10
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: qsTr("Clear")
-                                    onClicked: backend.clearHistory([win.keyText(model)])
-                                    Material.roundedScale: Math.min(4, theme.radius)
+                                    spacing: 6
+                                    CheckBox {
+                                        checked: win.isSelected("selectedHistory", win.keyText(model))
+                                        onClicked: win.toggle("selectedHistory", win.keyText(model))
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        elide: Text.ElideRight
+                                        text: model.text || ""
+                                        color: win.isSelected("selectedHistory", win.keyText(model)) ? "#fff" : "#bbb"
+                                        font.family: "monospace"
+                                        font.pixelSize: 12
+                                    }
+                                    Button {
+                                        text: qsTr("Clear")
+                                        onClicked: backend.clearHistory([win.keyText(model)])
+                                        Material.roundedScale: Math.min(4, theme.radius)
+                                    }
                                 }
                             }
 
@@ -842,40 +938,46 @@ ApplicationWindow {
 
                             delegate: Item {
                                 width: ListView.view.width
-                                height: 52
+                                height: 56
+                                property bool selected: win.isSelected("selectedCompleted", win.keyText(model))
 
                                 Rectangle {
                                     anchors.fill: parent
-                                    color: "#18181b"
+                                    color: parent.selected ? "#242430" : "#18181b"
                                     radius: Math.min(4, theme.radius)
+                                    border.width: parent.selected ? 1 : 0
+                                    border.color: theme.accent
                                 }
-                                CheckBox {
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: 8
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    checked: !!win.selectedCompleted[win.keyText(model)]
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
                                     onClicked: win.toggle("selectedCompleted", win.keyText(model))
                                 }
-                                Label {
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: 48
-                                    anchors.right: clearCompletedButton.left
+
+                                RowLayout {
+                                    z: 1
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 6
                                     anchors.rightMargin: 8
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    elide: Text.ElideRight
-                                    text: model.text || ""
-                                    color: "#bbb"
-                                    font.family: "monospace"
-                                    font.pixelSize: 12
-                                }
-                                Button {
-                                    id: clearCompletedButton
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: 10
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: qsTr("Clear")
-                                    onClicked: backend.clearCompleted([win.keyText(model)])
-                                    Material.roundedScale: Math.min(4, theme.radius)
+                                    spacing: 6
+                                    CheckBox {
+                                        checked: win.isSelected("selectedCompleted", win.keyText(model))
+                                        onClicked: win.toggle("selectedCompleted", win.keyText(model))
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        elide: Text.ElideRight
+                                        text: model.text || ""
+                                        color: win.isSelected("selectedCompleted", win.keyText(model)) ? "#fff" : "#bbb"
+                                        font.family: "monospace"
+                                        font.pixelSize: 12
+                                    }
+                                    Button {
+                                        text: qsTr("Clear")
+                                        onClicked: backend.clearCompleted([win.keyText(model)])
+                                        Material.roundedScale: Math.min(4, theme.radius)
+                                    }
                                 }
                             }
 

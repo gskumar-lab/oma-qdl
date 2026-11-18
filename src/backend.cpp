@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
+#include <QSet>
 #include <QStandardPaths>
 #include <QTimer>
 
@@ -136,7 +137,20 @@ void Backend::refresh() {
     error.clear();
     const QJsonValue completedValue = data({"--json", "completed"}, &error);
     if (error.isEmpty()) {
-        m_completed = completedValue.toArray().toVariantList();
+        const QVariantList previous = m_completed;
+        const QVariantList next = completedValue.toArray().toVariantList();
+        if (m_haveCompletedSnapshot) {
+            QSet<QString> seen;
+            for (const auto &entry : previous)
+                seen.insert(entry.toMap().value("text").toString());
+            for (const auto &entry : next) {
+                const QString text = entry.toMap().value("text").toString();
+                if (!text.isEmpty() && !seen.contains(text))
+                    emit taskFinished(text);
+            }
+        }
+        m_completed = next;
+        m_haveCompletedSnapshot = true;
         emit completedChanged();
     }
 

@@ -14,8 +14,9 @@ stays responsive.
 
 The four list screens now cover the TUI's management options too:
 
-- **Active** — progress bars, percentage, speed, ETA, task ID, and pause/resume/cancel
-  for one or many selected downloads.
+- **Active** — progress bars, percentage, downloaded/total bytes, status text,
+  speed, ETA, task ID, and pause/resume/cancel for one or many selected downloads.
+  While metadata is still pending the bar is indeterminate instead of looking stuck.
 - **Waiting** — failed media jobs, paused downloads, errors, and canceled URLs in
   the same order as the TUI, with retry and clear actions.
 - **History / Completed** — filterable logs with exact-line deletion, one at a time
