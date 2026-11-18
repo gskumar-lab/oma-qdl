@@ -24,7 +24,7 @@ int main(int argc, char *argv[]) {
     const bool graphical = first.isEmpty() || first == "open";
 
     if (first == "-v" || first == "--version") {
-        std::fputs("oma-qdl 1.1.0\n", stdout);
+        std::fputs("oma-qdl 1.1.1\n", stdout);
         return 0;
     }
     if (first == "-h" || first == "--help") {
@@ -49,31 +49,26 @@ int main(int argc, char *argv[]) {
     }
 
     // Headless commands never need a Wayland connection.
-    if (!graphical)
-        qputenv("QT_QPA_PLATFORM", "offscreen");
-
-    QCoreApplication *core = graphical
-        ? static_cast<QCoreApplication *>(new QGuiApplication(argc, argv))
-        : new QCoreApplication(argc, argv);
-
-    Backend backend;
-
     if (!graphical) {
-        const int result = runCli(backend, arguments.mid(1));
-        delete core;
-        return result;
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+        QCoreApplication app(argc, argv);
+        Backend backend;
+        return runCli(backend, arguments.mid(1));
     }
 
-    auto *app = static_cast<QGuiApplication *>(core);
-    app->setApplicationName("oma-qdl");
-    app->setApplicationVersion("1.1.0");
-    app->setDesktopFileName("oma-qdl");
-    app->setWindowIcon(QIcon::fromTheme("oma-qdl"));
+    // Keep the application object alive until every QObject with Qt-owned
+    // state — especially the QML engine and its shortcuts — has been destroyed.
+    QGuiApplication app(argc, argv);
+    app.setApplicationName("oma-qdl");
+    app.setApplicationVersion("1.1.1");
+    app.setDesktopFileName("oma-qdl");
+    app.setWindowIcon(QIcon::fromTheme("oma-qdl"));
     QQuickStyle::setStyle("Material");
 
     Translator translator;
-    app->installTranslator(&translator);
+    app.installTranslator(&translator);
 
+    Backend backend;
     Theme theme;
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
@@ -81,12 +76,8 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
     engine.load(QUrl("qrc:/Main.qml"));
-    if (engine.rootObjects().isEmpty()) {
-        delete core;
+    if (engine.rootObjects().isEmpty())
         return 1;
-    }
 
-    const int result = app->exec();
-    delete core;
-    return result;
+    return app.exec();
 }
