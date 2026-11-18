@@ -339,6 +339,8 @@ esac
             "  {\"text\":\"2026-11-18 12:03:00 | https://example.org/c\"}\n"
             "]}\n"
         )));
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        QVERIFY(write(dir.filePath("theme/colors.toml"), "accent = \"#112233\"\n"));
 
         QString body =
             "#!/bin/sh\n"
@@ -346,7 +348,7 @@ esac
             "case \"$2\" in\n"
             "  active|queue|history|completed|limit)\n"
             "    cat \"$data/$2.json\" ;;\n"
-            "  pause|resume|cancel|retry|clear|history_clear|completed_clear)\n"
+            "  pause|resume|cancel|retry|clear|history_clear|completed_clear|setlimit)\n"
             "    printf '%s\\n' \"$*\" >> \"$data/actions.txt\"\n"
             "    echo '{\"ok\":true}' ;;\n"
             "  *) echo '{\"ok\":true}' ;;\n"
@@ -538,6 +540,9 @@ esac
         tabs->setProperty("currentIndex", 3);
         QTest::qWait(150);
         window->grabWindow();
+        // Completed rows show the file name, with the timestamp underneath.
+        QCOMPARE(textsNamed(content, "completedTextLabel").value(0), QString("[YT-DLP] Video Processed"));
+        QCOMPARE(textsNamed(content, "completedTimeLabel").value(0), QString("2026-11-18 12:02:00"));
         before = readActions().size();
         for (int row = 0; row < 2; ++row)
             QVERIFY(clickNth("completedClearDirect", row));
@@ -567,6 +572,36 @@ esac
             "--json completed_clear 2026-11-18 12:02:00 | [YT-DLP] Video Processed",
             "--json completed_clear 2026-11-18 12:03:00 | https://example.org/c"
         })));
+
+        // The bottom bar owns the speed and status controls.
+        auto *bottomBar = itemNamed(content, "bottomBar");
+        auto *limitField = itemNamed(content, "limitField");
+        auto *statusLabel = itemNamed(content, "statusLabel");
+        QVERIFY(bottomBar);
+        QVERIFY(limitField);
+        QVERIFY(statusLabel);
+        QVERIFY(bottomBar->mapToScene(QPointF(0, 0)).y() > tabs->mapToScene(QPointF(0, 0)).y());
+
+        // Applying a limit drives the headless command and reports it.
+        before = readActions().size();
+        limitField->setProperty("text", "2M");
+        QVERIFY(clickNth("applyLimitButton", 0));
+        QCOMPARE(readActions().mid(before), QStringList({"--json setlimit 2M"}));
+        QCOMPARE(statusLabel->property("text").toString(), QString("Speed limit set to 2M"));
+
+        // The checkbox switches between Omarchy and the default theme.
+        auto *themeCheck = itemNamed(content, "themeFollowCheck");
+        QVERIFY(themeCheck);
+        QCOMPARE(themeCheck->property("checked").toBool(), true);
+        QCOMPARE(theme.accent(), QString("#112233"));
+        click(themeCheck);
+        QCOMPARE(theme.followOmarchy(), false);
+        QCOMPARE(theme.accent(), QString("#FFD60A"));
+        QCOMPARE(themeCheck->property("checked").toBool(), false);
+        click(themeCheck);
+        QCOMPARE(theme.followOmarchy(), true);
+        QCOMPARE(theme.accent(), QString("#112233"));
+        QCOMPARE(themeCheck->property("checked").toBool(), true);
 
         qunsetenv("OMA_QDL_SCRIPT");
     }
@@ -714,6 +749,31 @@ esac
         Theme theme(dir.path());
         QCOMPARE(theme.accent(), QString("#112233"));
         QCOMPARE(theme.accentForeground(), QString("white"));
+    }
+
+    void themeToggleUsesDefaultAndPersists()
+    {
+        QTemporaryDir dir;
+        QDir(dir.path()).mkpath("theme");
+        QVERIFY(write(dir.path() + "/theme/colors.toml", "accent = \"#112233\"\n"));
+        const QString config = dir.filePath("settings.json");
+
+        Theme theme(dir.path(), nullptr, QString(), config);
+        QCOMPARE(theme.followOmarchy(), true);
+        QCOMPARE(theme.accent(), QString("#112233"));
+
+        theme.setFollowOmarchy(false);
+        QCOMPARE(theme.followOmarchy(), false);
+        QCOMPARE(theme.accent(), QString("#FFD60A"));
+        QCOMPARE(theme.radius(), 0);
+
+        Theme reloaded(dir.path(), nullptr, QString(), config);
+        QCOMPARE(reloaded.followOmarchy(), false);
+        QCOMPARE(reloaded.accent(), QString("#FFD60A"));
+
+        reloaded.setFollowOmarchy(true);
+        QCOMPARE(reloaded.followOmarchy(), true);
+        QCOMPARE(reloaded.accent(), QString("#112233"));
     }
 
     void themeFollowsHyprlandRounding()

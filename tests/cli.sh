@@ -95,12 +95,22 @@ EOF
 jq -c '{_type: "playlist", entries: [.]}' "$TMP/formats.json" > "$TMP/playlist.json"
 cat > "$TMP/fakebin/yt-dlp" <<EOF
 #!/bin/sh
+out=""
+prev=""
 for arg in "\$@"; do
   if [ "\$arg" = "--yes-playlist" ]; then
     cat "$TMP/playlist.json"
     exit 0
   fi
+  if [ "\$prev" = "-P" ]; then out="\$arg"; fi
+  prev="\$arg"
 done
+if [ -n "\$out" ]; then
+  mkdir -p "\$out"
+  printf 'video' > "\$out/My Video.mp4"
+  printf 'subtitle' > "\$out/My Video.en.vtt"
+  exit 0
+fi
 cat "$TMP/formats.json"
 EOF
 chmod +x "$TMP/fakebin/yt-dlp"
@@ -121,5 +131,27 @@ check_formats "$FORMATS"
 PLAYLIST=$(PATH="$TMP/fakebin:$PATH" XDG_DATA_HOME="$TMP/data" \
   bash "$ROOT/data/integrated-downloader.sh" --json formats "$URL" true)
 check_formats "$PLAYLIST"
+
+# Completed media entries use the real file name, and notifications are tagged
+# so they replace each other instead of piling up.
+cat > "$TMP/fakebin/notify-send" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$TMP/notifications.txt"
+EOF
+chmod +x "$TMP/fakebin/notify-send"
+
+mkdir -p "$TMP/home"
+HOME="$TMP/home" PATH="$TMP/fakebin:$PATH" XDG_DATA_HOME="$TMP/data" \
+  bash "$ROOT/data/integrated-downloader.sh" --json media_options "$URL" \
+  false "" "" false false false "$TMP/Movies" > /dev/null
+
+i=0
+while [ "$i" -lt 50 ] && ! grep -q 'My Video.mp4' "$TMP/data/qdl/completed.log" 2>/dev/null; do
+  sleep 0.1
+  i=$((i + 1))
+done
+grep -q '| My Video.mp4$' "$TMP/data/qdl/completed.log"
+grep -q 'Download Complete My Video.mp4' "$TMP/notifications.txt"
+grep -q 'x-canonical-private-synchronous:oma-qdl-complete' "$TMP/notifications.txt"
 
 echo "CLI media and management commands OK"

@@ -38,6 +38,16 @@ ApplicationWindow {
     function keyQueue(item) { return String(item.kind || "") + "|" + String(item.job || item.detail || "") }
     function keyText(item) { return String(item.text || "") }
 
+    function logTime(text) {
+        var parts = String(text || "").split(" | ")
+        return parts.length > 1 ? parts[0] : ""
+    }
+
+    function logName(text) {
+        var parts = String(text || "").split(" | ")
+        return parts.length > 1 ? parts.slice(1).join(" | ") : String(text || "")
+    }
+
     // Assigning through win[mapName] does not notify QML bindings, so use
     // explicit setters for every selection map.
     function getSelection(mapName) {
@@ -227,6 +237,15 @@ ApplicationWindow {
         return speed || "N/A"
     }
 
+    // aria2 reports the limit in bytes; show the same shorthand users type.
+    function limitText(value) {
+        var bytes = Number(value || 0)
+        if (!(bytes > 0)) return "0"
+        if (bytes % 1048576 === 0) return (bytes / 1048576) + "M"
+        if (bytes % 1024 === 0) return (bytes / 1024) + "K"
+        return String(bytes)
+    }
+
     function etaText(task) {
         var eta = task.eta
         if (typeof eta === "number") {
@@ -389,6 +408,16 @@ ApplicationWindow {
             win.completionMessage = text
             completionTimer.restart()
         }
+        function onSpeedLimitChanged() {
+            limitField.text = win.limitText(backend.speedLimit)
+        }
+    }
+
+    Connections {
+        target: theme
+        function onChanged() {
+            themeFollowCheck.checked = theme.followOmarchy
+        }
     }
 
     Timer {
@@ -530,41 +559,6 @@ ApplicationWindow {
                     onClicked: win.openMediaDialog()
                     Material.roundedScale: Math.min(4, theme.radius)
                 }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-
-                Label { text: qsTr("Speed limit") }
-                TextField {
-                    id: limitField
-                    implicitWidth: 90
-                    text: backend.speedLimit
-                    placeholderText: "2M"
-                    onAccepted: backend.setSpeedLimit(text)
-                    Material.roundedScale: Math.min(4, theme.radius)
-                }
-                Button {
-                    text: qsTr("Apply")
-                    onClicked: backend.setSpeedLimit(limitField.text)
-                    Material.roundedScale: Math.min(4, theme.radius)
-                }
-                Button {
-                    text: qsTr("Refresh")
-                    onClicked: backend.refresh()
-                    Material.roundedScale: Math.min(4, theme.radius)
-                }
-                BusyIndicator { running: backend.busy; visible: backend.busy }
-                Label {
-                    Layout.fillWidth: true
-                    text: win.completionMessage
-                          ? qsTr("Completed: %1").arg(win.completionMessage)
-                          : backend.status
-                    elide: Text.ElideRight
-                    color: win.completionMessage ? "#7ee787" : theme.accent
-                }
-                Label { text: "?" }
             }
 
             RowLayout {
@@ -1050,14 +1044,29 @@ ApplicationWindow {
                                         checked: win.isSelected("selectedCompleted", win.keyText(modelData))
                                         onClicked: win.toggle("selectedCompleted", win.keyText(modelData))
                                     }
-                                    Label {
+                                    ColumnLayout {
                                         Layout.fillWidth: true
-                                        elide: Text.ElideRight
-                                        objectName: "completedTextLabel"
-                                        text: modelData.text || ""
-                                        color: win.isSelected("selectedCompleted", win.keyText(modelData)) ? "#fff" : "#bbb"
-                                        font.family: "monospace"
-                                        font.pixelSize: 12
+                                        spacing: 1
+                                        Label {
+                                            Layout.fillWidth: true
+                                            elide: Text.ElideRight
+                                            objectName: "completedTextLabel"
+                                            text: win.logName(modelData.text)
+                                            color: win.isSelected("selectedCompleted", win.keyText(modelData)) ? "#fff" : "#bbb"
+                                            font.family: "monospace"
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                        }
+                                        Label {
+                                            Layout.fillWidth: true
+                                            elide: Text.ElideRight
+                                            objectName: "completedTimeLabel"
+                                            text: win.logTime(modelData.text)
+                                            visible: text !== ""
+                                            color: "#777"
+                                            font.family: "monospace"
+                                            font.pixelSize: 10
+                                        }
                                     }
                                     Button {
                                         objectName: "completedClearDirect"
@@ -1077,6 +1086,57 @@ ApplicationWindow {
                         }
                     }
                 }
+            }
+
+            RowLayout {
+                objectName: "bottomBar"
+                Layout.fillWidth: true
+                spacing: 8
+
+                Label { text: qsTr("Speed limit") }
+                TextField {
+                    id: limitField
+                    objectName: "limitField"
+                    implicitWidth: 90
+                    text: win.limitText(backend.speedLimit)
+                    placeholderText: "2M"
+                    selectByMouse: true
+                    onAccepted: backend.setSpeedLimit(text)
+                    Material.roundedScale: Math.min(4, theme.radius)
+                }
+                Button {
+                    objectName: "applyLimitButton"
+                    text: qsTr("Apply")
+                    onClicked: backend.setSpeedLimit(limitField.text)
+                    Material.roundedScale: Math.min(4, theme.radius)
+                }
+                Button {
+                    objectName: "refreshButton"
+                    text: qsTr("Refresh")
+                    onClicked: backend.refresh()
+                    Material.roundedScale: Math.min(4, theme.radius)
+                }
+                BusyIndicator { running: backend.busy; visible: backend.busy }
+                Label {
+                    objectName: "statusLabel"
+                    Layout.fillWidth: true
+                    text: win.completionMessage
+                          ? qsTr("Completed: %1").arg(win.logName(win.completionMessage))
+                          : backend.status
+                    elide: Text.ElideRight
+                    color: win.completionMessage ? "#7ee787" : theme.accent
+                }
+                CheckBox {
+                    id: themeFollowCheck
+                    objectName: "themeFollowCheck"
+                    text: qsTr("Follow Omarchy")
+                    checked: theme.followOmarchy
+                    onClicked: theme.followOmarchy = !theme.followOmarchy
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Use Omarchy's accent and rounding instead of the default theme")
+                    Material.roundedScale: Math.min(4, theme.radius)
+                }
+                Label { text: "?" }
             }
         }
 

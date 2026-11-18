@@ -123,8 +123,11 @@ void Backend::refresh() {
     error.clear();
     const QJsonValue limitValue = data({"--json", "limit"}, &error);
     if (error.isEmpty()) {
-        m_speedLimit = limitValue.toObject().value("limit").toString("0");
-        emit speedLimitChanged();
+        const QString limit = limitValue.toObject().value("limit").toString("0");
+        if (limit != m_speedLimit) {
+            m_speedLimit = limit;
+            emit speedLimitChanged();
+        }
     }
 
     error.clear();
@@ -145,8 +148,10 @@ void Backend::refresh() {
                 seen.insert(entry.toMap().value("text").toString());
             for (const auto &entry : next) {
                 const QString text = entry.toMap().value("text").toString();
-                if (!text.isEmpty() && !seen.contains(text))
+                if (!text.isEmpty() && !seen.contains(text)) {
+                    seen.insert(text);
                     emit taskFinished(text);
+                }
             }
         }
         m_completed = next;

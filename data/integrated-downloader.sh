@@ -4,7 +4,7 @@
 # CONFIGURATION & INITIALIZATION
 # ==========================================
 # Patched rewrite of 3.0.1. See README.md in this directory.
-VERSION="3.6.0"
+VERSION="3.6.1"
 QDL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/qdl"
 TEMP_DIR="$QDL_DIR/temp"
 YT_TMP_BASE="$QDL_DIR/yt-dlp"
@@ -23,6 +23,16 @@ mkdir -p "$QDL_DIR" "$TEMP_DIR" "$YT_TMP_BASE" "$DL_DIR"
 touch "$SESSION_FILE" "$HISTORY_FILE" "$CANCELED_FILE" "$COMPLETED_FILE"
 
 export FZF_DEFAULT_OPTS="${FZF_DEFAULT_OPTS:-} --height=12 --border=rounded --color=border:cyan --info=hidden --ansi"
+
+# Keep notifications tidy: one app identity, and the canonical hint makes a new
+# notification replace the previous one of the same kind instead of stacking.
+notify() {
+    local tag="$1" summary="$2" body="${3:-}"
+    command -v notify-send &> /dev/null || return 0
+    notify-send --app-name=oma-qdl --icon=oma-qdl --expire-time=5000 \
+        --hint="string:x-canonical-private-synchronous:oma-qdl-$tag" \
+        "$summary" "$body"
+}
 
 # ==========================================
 # HELPER FUNCTIONS: SETUP & DAEMON
@@ -122,7 +132,9 @@ if [ "\$NUM" -gt 0 ] && [ -e "\$FILE" ]; then
     fi
 
     echo "\$(date '+%Y-%m-%d %H:%M:%S') | \$LOG_NAME" >> "$COMPLETED_FILE"
-    if command -v notify-send &> /dev/null; then notify-send "Download Complete" "\$LOG_NAME"; fi
+    if command -v notify-send &> /dev/null; then
+        notify-send --app-name=oma-qdl --icon=oma-qdl --expire-time=5000 --hint="string:x-canonical-private-synchronous:oma-qdl-complete" "Download Complete" "\$LOG_NAME"
+    fi
 fi
 
 # Shut down only when there is nothing active or waiting. Stopped entries
@@ -215,7 +227,7 @@ add_standard_download() {
 
     if [[ "$added_count" -gt 0 ]]; then
         echo -e "\n✔ Added $added_count standard download(s) to queue."
-        if command -v notify-send &> /dev/null; then notify-send "Added $added_count download(s) to queue."; fi
+        if command -v notify-send &> /dev/null; then notify queue "Added to queue" "$added_count download(s) started."; fi
     else
         echo -e "\n✖ No valid URLs or .torrent files found."
     fi
@@ -224,7 +236,7 @@ add_standard_download() {
 
 run_ytdlp_download() {
     local tmp_dir="$1"
-    local url save_path file move_failed=0
+    local url save_path file move_failed=0 name display_name="" media_count=0 log_name
     url=$(cat "$tmp_dir/url.txt")
     save_path=$(cat "$tmp_dir/save_path.txt")
 
@@ -240,14 +252,29 @@ run_ytdlp_download() {
     if [ $exit_code -eq 0 ]; then
         shopt -s dotglob nullglob
         for file in "$tmp_dir/data/"*; do
-            safe_move_item "$file" "$save_path" || move_failed=1
+            name=$(basename "$file")
+            if safe_move_item "$file" "$save_path"; then
+                # Sidecars (subtitles, descriptions, thumbnails) must not hide
+                # the actual media file name in the Completed list.
+                case "$name" in
+                    *.vtt|*.srt|*.ass|*.description|*.json|*.jpg|*.jpeg|*.png|*.webp) ;;
+                    *) media_count=$((media_count + 1))
+                       [[ -z "$display_name" ]] && display_name="$name" ;;
+                esac
+            else
+                move_failed=1
+            fi
         done
         shopt -u dotglob nullglob
 
         # Keep leftovers if anything could not be moved, for manual recovery.
         [[ $move_failed -eq 0 ]] && rm -rf "$tmp_dir"
-        echo "$(date '+%Y-%m-%d %H:%M:%S') | [YT-DLP] Video Processed" >> "$COMPLETED_FILE"
-        if command -v notify-send &> /dev/null; then notify-send "Download Complete" "[YT-DLP] Task Finished"; fi
+
+        log_name="$display_name"
+        [[ -z "$log_name" ]] && log_name="[YT-DLP] Video Processed"
+        [[ $media_count -gt 1 ]] && log_name="$log_name (+ $((media_count - 1)) more)"
+        echo "$(date '+%Y-%m-%d %H:%M:%S') | $log_name" >> "$COMPLETED_FILE"
+        notify complete "Download Complete" "$log_name"
     fi
 }
 

@@ -5,7 +5,8 @@
 A one-window Omarchy app for the Quick Downloader script. It adds HTTP(S), FTP,
 magnet, `.torrent`, and yt-dlp downloads, shows progress, and manages the
 incomplete queue. The C++ side owns state; the shell script does the actual
-downloading. Both follow the Omarchy accent, window rounding, and language live.
+downloading. When **Follow Omarchy** is enabled, both follow the Omarchy accent,
+window rounding, and language live.
 
 Media downloads have full parity with the script's TUI menu: playlist choice,
 video/audio format pickers, subtitles, embedded chapters, description file, and
@@ -21,11 +22,16 @@ The four list screens now cover the TUI's management options too:
 - **Waiting** — failed media jobs, paused downloads, errors, and canceled URLs in
   the same order as the TUI, with retry and clear actions.
 - **History / Completed** — filterable logs with exact-line deletion, one at a time
-  or in bulk.
+  or in bulk. Completed rows show the downloaded file name with the finish time.
 
 Every list has an fzf-style filter (`/`), select-all/clear-selection, and a live
 refresh every 2.5 seconds so terminal-initiated downloads show up here as well.
 The URL field has a Paste button, and it clears itself after a download is added.
+
+The bottom bar holds the speed limit, refresh, status, and theme controls. The
+**Follow Omarchy** checkbox switches between live Omarchy colors/rounding and the
+default theme, and remembers the choice. Completion notifications use the file
+name and replace the previous notification instead of stacking.
 
 ![Media options](screenshot-media.png)
 

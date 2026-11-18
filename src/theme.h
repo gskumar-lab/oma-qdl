@@ -10,14 +10,18 @@ class Theme : public QObject {
     Q_PROPERTY(QString accent READ accent NOTIFY changed)
     Q_PROPERTY(QString accentForeground READ accentForeground NOTIFY changed)
     Q_PROPERTY(int radius READ radius NOTIFY changed)
+    Q_PROPERTY(bool followOmarchy READ followOmarchy WRITE setFollowOmarchy NOTIFY changed)
 
 public:
-    explicit Theme(const QString &currentDirectory = {}, QObject *parent = nullptr, const QString &hyprctl = {});
+    explicit Theme(const QString &currentDirectory = {}, QObject *parent = nullptr,
+                   const QString &hyprctl = {}, const QString &configFile = {});
     ~Theme() override;
 
     QString accent() const { return m_accent; }
     QString accentForeground() const;
     int radius() const { return m_radius; }
+    bool followOmarchy() const { return m_followOmarchy; }
+    void setFollowOmarchy(bool follow);
 
     static QString readAccent(const QString &path);
 
@@ -27,12 +31,16 @@ signals:
 private:
     void reload();
     void refreshRounding();
+    void loadSetting();
+    void saveSetting();
 
     QString m_directory;
     QString m_accent = "#FFD60A";
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
     QString m_hyprctl;
+    QString m_configFile;
+    bool m_followOmarchy = true;
     int m_radius = 0;
     QProcess m_roundingProcess;
     QTimer m_roundingPoll, m_roundingTimeout;
