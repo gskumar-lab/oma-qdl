@@ -258,7 +258,7 @@ ApplicationWindow {
                             }
                             Button {
                                 text: qsTr("Clear")
-                                onClicked: backend.clearItem(model.kind, model.detail)
+                                onClicked: backend.clearItem(model.kind, model.job || model.detail)
                                 Material.roundedScale: Math.min(4, theme.radius)
                             }
                         }
