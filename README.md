@@ -9,8 +9,9 @@ downloading. Both follow the Omarchy accent, window rounding, and language live.
 
 Media downloads have full parity with the script's TUI menu: playlist choice,
 video/audio format pickers, subtitles, embedded chapters, description file, and
-save folder. Formats are fetched asynchronously from `yt-dlp -J`, so the window
-stays responsive.
+save folder. The pickers show FPS, file size, audio channels, bitrate, language,
+and which format yt-dlp treats as the default. Formats are fetched
+asynchronously from `yt-dlp -J`, so the window stays responsive.
 
 The four list screens now cover the TUI's management options too:
 
@@ -24,6 +25,7 @@ The four list screens now cover the TUI's management options too:
 
 Every list has an fzf-style filter (`/`), select-all/clear-selection, and a live
 refresh every 2.5 seconds so terminal-initiated downloads show up here as well.
+The URL field has a Paste button, and it clears itself after a download is added.
 
 ![Media options](screenshot-media.png)
 
@@ -56,7 +58,7 @@ oma-qdl history-clear LINE | oma-qdl completed-clear LINE
 oma-qdl add URL
 oma-qdl media URL [flags]          # --playlist --video ID --audio ID
                                    # --subs --chapters --description --dir PATH
-oma-qdl formats URL [--playlist]   # video/audio format IDs and labels
+oma-qdl formats URL [--playlist]   # IDs, labels, fps, size, channels, language, default
 oma-qdl pause ID | oma-qdl resume ID | oma-qdl cancel ID
 oma-qdl retry KIND VALUE | oma-qdl clear KIND VALUE
 oma-qdl limit | oma-qdl setlimit SPEED

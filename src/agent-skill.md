@@ -17,7 +17,7 @@ oma-qdl completed                 # completed log entries
 oma-qdl history-clear LINE        # remove an exact history line (all copies)
 oma-qdl completed-clear LINE      # remove an exact completed line
 oma-qdl add URL                   # aria2: HTTP(S), FTP, magnet, or a .torrent path
-oma-qdl formats URL [--playlist]  # {id, ext, kind, label, size}; kind is video or audio
+oma-qdl formats URL [--playlist]  # {id, ext, kind, label, fps, size, channels, language, is_default}; kind is video or audio
 oma-qdl media URL [flags]         # yt-dlp media download
 oma-qdl pause ID                  # ID from `active`; YTDLP-<pid> works too
 oma-qdl resume ID

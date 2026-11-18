@@ -58,4 +58,68 @@ cmp "$TMP/expected-action.txt" "$TMP/action.txt"
 
 "$BIN" --help | grep -q 'history-clear LINE | completed-clear LINE'
 
+# The real script's format metadata powers the media pickers.
+mkdir -p "$TMP/fakebin"
+cat > "$TMP/formats.json" <<'EOF'
+{
+  "format_id": "137+140",
+  "requested_formats": [{"format_id": "137"}, {"format_id": "140"}],
+  "formats": [
+    {
+      "format_id": "137",
+      "ext": "mp4",
+      "format_note": "1080p",
+      "width": 1920,
+      "height": 1080,
+      "fps": 60,
+      "filesize": 104857600,
+      "vcodec": "avc1.640028",
+      "acodec": "none"
+    },
+    {
+      "format_id": "140",
+      "ext": "m4a",
+      "format_note": "medium",
+      "fps": null,
+      "filesize": 4194304,
+      "vcodec": "none",
+      "acodec": "mp4a.40.2",
+      "audio_channels": 2,
+      "language": "en",
+      "abr": 128,
+      "asr": 44100
+    }
+  ]
+}
+EOF
+jq -c '{_type: "playlist", entries: [.]}' "$TMP/formats.json" > "$TMP/playlist.json"
+cat > "$TMP/fakebin/yt-dlp" <<EOF
+#!/bin/sh
+for arg in "\$@"; do
+  if [ "\$arg" = "--yes-playlist" ]; then
+    cat "$TMP/playlist.json"
+    exit 0
+  fi
+done
+cat "$TMP/formats.json"
+EOF
+chmod +x "$TMP/fakebin/yt-dlp"
+
+check_formats() {
+  printf '%s\n' "$1" | jq -e '.ok == true and (.data | length) == 2' > /dev/null
+  printf '%s\n' "$1" | jq -e \
+    '.data[] | select(.id == "137") | (.kind == "video" and .fps == 60 and .size == 104857600 and .is_default == true and (.label | contains("60 fps")) and (.label | contains("100 MiB")))' > /dev/null
+  printf '%s\n' "$1" | jq -e \
+    '.data[] | select(.id == "140") | (.kind == "audio" and .channels == 2 and .language == "en" and .is_default == true and (.label | contains("2 ch")) and (.label | contains("128 kbps")) and (.label | contains("default")))' > /dev/null
+}
+
+FORMATS=$(PATH="$TMP/fakebin:$PATH" XDG_DATA_HOME="$TMP/data" \
+  bash "$ROOT/data/integrated-downloader.sh" --json formats "$URL")
+check_formats "$FORMATS"
+
+# A playlist response wraps the first entry's formats; unwrap it.
+PLAYLIST=$(PATH="$TMP/fakebin:$PATH" XDG_DATA_HOME="$TMP/data" \
+  bash "$ROOT/data/integrated-downloader.sh" --json formats "$URL" true)
+check_formats "$PLAYLIST"
+
 echo "CLI media and management commands OK"

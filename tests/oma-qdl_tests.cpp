@@ -1,3 +1,4 @@
+#include <QClipboard>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -566,6 +567,132 @@ esac
             "--json completed_clear 2026-11-18 12:02:00 | [YT-DLP] Video Processed",
             "--json completed_clear 2026-11-18 12:03:00 | https://example.org/c"
         })));
+
+        qunsetenv("OMA_QDL_SCRIPT");
+    }
+
+    void qmlMediaFormatsAndPaste()
+    {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        const QString actionsFile = dir.filePath("actions.txt");
+        QVERIFY(write(dir.filePath("formats.json"), QByteArray(
+            "{\"ok\":true,\"data\":[\n"
+            "  {\"id\":\"137\",\"kind\":\"video\",\"label\":\"1080p · 1920x1080 · 60 fps · mp4 · 100 MiB · avc1 · default\","
+            "\"fps\":60,\"size\":104857600,\"channels\":0,\"language\":\"\",\"is_default\":true},\n"
+            "  {\"id\":\"140\",\"kind\":\"audio\",\"label\":\"medium · m4a · 2 ch · 128 kbps · 4 MiB · en · default\","
+            "\"fps\":0,\"size\":4194304,\"channels\":2,\"language\":\"en\",\"abr\":128,\"is_default\":true}\n"
+            "]}\n"
+        )));
+
+        QString body =
+            "#!/bin/sh\n"
+            "data=\"@DATA@\"\n"
+            "case \"$2\" in\n"
+            "  formats) cat \"$data/formats.json\" ;;\n"
+            "  add|pause|resume|cancel|retry|clear|history_clear|completed_clear|media_options)\n"
+            "    printf '%s\\n' \"$*\" >> \"$data/actions.txt\"\n"
+            "    echo '{\"ok\":true}' ;;\n"
+            "  active|queue|history|completed) echo '{\"ok\":true,\"data\":[]}' ;;\n"
+            "  limit) echo '{\"ok\":true,\"data\":{\"limit\":\"0\"}}' ;;\n"
+            "  *) echo '{\"ok\":true}' ;;\n"
+            "esac\n";
+        body.replace("@DATA@", dir.path());
+        QVERIFY(write(script, body.toUtf8()));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+
+        Translator translator("/nonexistent", QDir::currentPath() + "/../../src/i18n");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl::fromLocalFile(QFileInfo("../../src/Main.qml").absoluteFilePath()));
+        QVERIFY2(!engine.rootObjects().isEmpty(), "Main.qml failed to load");
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->setWidth(960);
+        window->setHeight(680);
+        window->show();
+        QTest::qWait(300);
+        window->grabWindow();
+
+        QQuickItem *content = window->contentItem();
+        QVERIFY(content);
+        QObject *root = engine.rootObjects().first();
+
+        auto *urlField = itemNamed(content, "urlField");
+        auto *pasteButton = itemNamed(content, "pasteButton");
+        auto *addButton = itemNamed(content, "addButton");
+        QVERIFY(urlField);
+        QVERIFY(pasteButton);
+        QVERIFY(addButton);
+
+        // The paste button is drawn inside the URL field.
+        const QRectF fieldRect(urlField->mapToScene(QPointF(0, 0)), urlField->size());
+        const QRectF pasteRect(pasteButton->mapToScene(QPointF(0, 0)), pasteButton->size());
+        QVERIFY(fieldRect.contains(pasteRect));
+
+        // The paste button fills the field from the clipboard.
+        QGuiApplication::clipboard()->setText("https://example.org/pasted.iso");
+        click(pasteButton);
+        QCOMPARE(urlField->property("text").toString(), QString("https://example.org/pasted.iso"));
+
+        // Adding clears the URL box again.
+        click(addButton);
+        QCOMPARE(urlField->property("text").toString(), QString());
+        QFile actions(actionsFile);
+        QVERIFY(actions.open(QIODevice::ReadOnly));
+        const QStringList sent = QString::fromUtf8(actions.readAll()).split('\n', Qt::SkipEmptyParts);
+        QVERIFY(sent.contains("--json add https://example.org/pasted.iso"));
+
+        // Media format pickers expose fps, size, channels, language, and default.
+        urlField->setProperty("text", "https://example.org/watch?v=1");
+        QVERIFY(QMetaObject::invokeMethod(root, "openMediaDialog"));
+        QTest::qWait(50);
+        auto *mediaUrl = itemNamed(content, "mediaUrlField");
+        auto *fetch = itemNamed(content, "fetchFormatsButton");
+        auto *video = itemNamed(content, "videoCombo");
+        auto *audio = itemNamed(content, "audioCombo");
+        auto *start = itemNamed(content, "startMediaButton");
+        QVERIFY(mediaUrl);
+        QVERIFY(fetch);
+        QVERIFY(video);
+        QVERIFY(audio);
+        QVERIFY(start);
+        QCOMPARE(mediaUrl->property("text").toString(), QString("https://example.org/watch?v=1"));
+        click(fetch);
+        QTRY_COMPARE(video->property("count").toInt(), 1);
+        QTRY_COMPARE(audio->property("count").toInt(), 1);
+
+        video->setProperty("currentIndex", 0);
+        audio->setProperty("currentIndex", 0);
+        QTest::qWait(50);
+        QVERIFY(video->property("currentText").toString().contains("60 fps"));
+        QVERIFY(video->property("currentText").toString().contains("100 MiB"));
+        QVERIFY(audio->property("currentText").toString().contains("2 ch"));
+        QVERIFY(audio->property("currentText").toString().contains("128 kbps"));
+
+        auto *videoMeta = itemNamed(content, "videoFormatMeta");
+        auto *audioMeta = itemNamed(content, "audioFormatMeta");
+        QVERIFY(videoMeta);
+        QVERIFY(audioMeta);
+        const QString videoText = videoMeta->property("text").toString();
+        const QString audioText = audioMeta->property("text").toString();
+        QVERIFY(videoText.contains("60 fps"));
+        QVERIFY(videoText.contains("100.0 MiB"));
+        QVERIFY(videoText.contains("default"));
+        QVERIFY(audioText.contains("2 ch"));
+        QVERIFY(audioText.contains("128 kbps"));
+        QVERIFY(audioText.contains("4.0 MiB"));
+        QVERIFY(audioText.contains("en"));
+        QVERIFY(audioText.contains("default"));
+
+        // Starting a media download also clears the main URL box.
+        click(start);
+        QCOMPARE(urlField->property("text").toString(), QString());
 
         qunsetenv("OMA_QDL_SCRIPT");
     }

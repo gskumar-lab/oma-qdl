@@ -4,7 +4,7 @@
 # CONFIGURATION & INITIALIZATION
 # ==========================================
 # Patched rewrite of 3.0.1. See README.md in this directory.
-VERSION="3.5.0"
+VERSION="3.6.0"
 QDL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/qdl"
 TEMP_DIR="$QDL_DIR/temp"
 YT_TMP_BASE="$QDL_DIR/yt-dlp"
@@ -428,24 +428,50 @@ json_formats() {
     fi
     [[ -z "$raw" ]] && json_fail "Could not fetch formats for this URL"
 
-    result=$(printf '%s\n' "$raw" | jq -c '[.formats // [] | .[] |
-        select(.format_id != null)
-        | select(((.format_note // "") | ascii_downcase | contains("storyboard")) | not) |
-        {
-            id: (.format_id | tostring),
-            ext: (.ext // ""),
-            kind: (if ((.vcodec // "none") == "none" and (.acodec // "none") != "none") then "audio"
-                   else "video" end),
-            label: ([
-                (.format_note // ""),
-                (if .width then ((.width | tostring) + "x" + (.height | tostring)) else "" end),
-                (.ext // ""),
-                (if ((.vcodec // "none") != "none") then (.vcodec | tostring) else "" end),
-                (if ((.acodec // "none") != "none") then (.acodec | tostring) else "" end)
-            ] | map(select(length > 0)) | join(" · ")),
-            size: ((.filesize_approx // .filesize // 0) | tonumber)
-        }
-    ]' | head -n 1)
+    # With --playlist-items 1 yt-dlp still returns a playlist object; the first
+    # entry carries the formats that apply to the whole playlist.
+    raw=$(printf '%s\n' "$raw" | jq -c 'if ._type == "playlist" then (.entries[0] // {}) else . end')
+
+    result=$(printf '%s\n' "$raw" | jq -c '
+        . as $root
+        | ($root.format_id // "" | tostring) as $selected
+        | [($root.requested_formats // [])[]? | (.format_id // "" | tostring)] as $requested
+        | [($root.formats // [])[] |
+            select(.format_id != null)
+            | select(((.format_note // "") | ascii_downcase | contains("storyboard")) | not)
+            | . as $f
+            | (($f.format_id | tostring) == $selected
+               or (($requested | index(($f.format_id | tostring))) != null)) as $is_default
+            | (($f.filesize // $f.filesize_approx // 0) | tonumber) as $size
+            | {
+                id: ($f.format_id | tostring),
+                ext: ($f.ext // ""),
+                kind: (if (($f.vcodec // "none") == "none" and ($f.acodec // "none") != "none") then "audio"
+                       else "video" end),
+                fps: (($f.fps // 0) | tonumber),
+                size: $size,
+                channels: (($f.audio_channels // 0) | tonumber),
+                language: ($f.language // ""),
+                abr: (($f.abr // 0) | tonumber),
+                tbr: (($f.tbr // 0) | tonumber),
+                asr: (($f.asr // 0) | tonumber),
+                is_default: $is_default,
+                label: ([
+                    ($f.format_note // ""),
+                    (if $f.width then (($f.width | tostring) + "x" + ($f.height | tostring)) else "" end),
+                    (if (($f.fps // 0) > 0) then ((($f.fps | floor) | tostring) + " fps") else "" end),
+                    ($f.ext // ""),
+                    (if (($f.audio_channels // 0) > 0) then ((($f.audio_channels | tostring)) + " ch") else "" end),
+                    (if (($f.abr // 0) > 0) then ((($f.abr | round) | tostring) + " kbps")
+                     elif (($f.tbr // 0) > 0) then ((($f.tbr | round) | tostring) + " kbps") else "" end),
+                    (if $size > 0 then (((($size / 1048576) * 10 | round) / 10 | tostring) + " MiB") else "" end),
+                    ($f.language // ""),
+                    (if $is_default then "default" else "" end),
+                    (if (($f.vcodec // "none") != "none") then ($f.vcodec | tostring) else "" end),
+                    (if (($f.acodec // "none") != "none") then ($f.acodec | tostring) else "" end)
+                ] | map(select(length > 0)) | join(" · "))
+            }
+        ]' | head -n 1)
     [[ -z "$result" ]] && result='[]'
     echo "$result"
 }

@@ -250,6 +250,27 @@ ApplicationWindow {
         return (index === 0 ? bytes.toFixed(0) : bytes.toFixed(1)) + " " + units[index]
     }
 
+    function formatMeta(item) {
+        var parts = []
+        var size = Number(item.size || 0)
+        if (item.kind === "audio") {
+            var channels = Number(item.channels || 0)
+            var abr = Number(item.abr || 0)
+            var tbr = Number(item.tbr || 0)
+            if (channels > 0) parts.push(channels + " ch")
+            if (abr > 0) parts.push(Math.round(abr) + " kbps")
+            else if (tbr > 0) parts.push(Math.round(tbr) + " kbps")
+            if (size > 0) parts.push(formatBytes(size))
+            if (item.language) parts.push(String(item.language))
+        } else {
+            var fps = Number(item.fps || 0)
+            if (fps > 0) parts.push(Math.round(fps) + " fps")
+            if (size > 0) parts.push(formatBytes(size))
+        }
+        if (item.is_default) parts.push(qsTr("default"))
+        return parts.join(" · ")
+    }
+
     function taskState(task) {
         var error = String(task.error || "")
         if (error) return qsTr("Error: %1").arg(error)
@@ -287,6 +308,14 @@ ApplicationWindow {
     }
 
     function queueValue(item) { return String(item.job || item.detail || "") }
+
+    function submitUrl() {
+        var value = urlField.text.trim()
+        if (value === "")
+            return
+        backend.add(value)
+        urlField.text = ""
+    }
 
     function openMediaDialog() {
         mediaUrlField.text = urlField.text
@@ -335,6 +364,8 @@ ApplicationWindow {
         backend.addMediaOptions(mediaUrlField.text.trim(), playlistBox.checked,
                                 video, audio, subsBox.checked, chaptersBox.checked,
                                 descriptionBox.checked, dirField.text.trim())
+        urlField.text = ""
+        mediaUrlField.text = ""
         mediaDialogVisible = false
     }
 
@@ -410,7 +441,7 @@ ApplicationWindow {
         sequence: "Space"
         context: Qt.ApplicationShortcut
         enabled: !urlField.activeFocus && !searchField.activeFocus && !win.helpVisible && !mediaDialogVisible
-        onActivated: backend.add(urlField.text)
+        onActivated: win.submitUrl()
     }
     Shortcut {
         sequence: "Ctrl+1"
@@ -455,20 +486,46 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 spacing: 8
 
-                TextField {
-                    id: urlField
+                Item {
                     Layout.fillWidth: true
-                    placeholderText: qsTr("URL or .torrent file")
-                    selectByMouse: true
-                    onAccepted: backend.add(text)
-                    Material.roundedScale: Math.min(4, theme.radius)
+                    implicitHeight: urlField.implicitHeight
+
+                    TextField {
+                        id: urlField
+                        objectName: "urlField"
+                        anchors.fill: parent
+                        rightPadding: pasteButton.width + 16
+                        placeholderText: qsTr("URL or .torrent file")
+                        selectByMouse: true
+                        onAccepted: win.submitUrl()
+                        Material.roundedScale: Math.min(4, theme.radius)
+                    }
+                    Button {
+                        id: pasteButton
+                        objectName: "pasteButton"
+                        anchors.right: parent.right
+                        anchors.rightMargin: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("Paste")
+                        flat: true
+                        padding: 6
+                        font.pixelSize: 11
+                        onClicked: {
+                            urlField.forceActiveFocus()
+                            urlField.cursorPosition = urlField.length
+                            urlField.paste()
+                        }
+                        Material.roundedScale: Math.min(4, theme.radius)
+                    }
                 }
                 Button {
+                    objectName: "addButton"
                     text: qsTr("Add")
-                    onClicked: backend.add(urlField.text)
+                    onClicked: win.submitUrl()
                     Material.roundedScale: Math.min(4, theme.radius)
                 }
                 Button {
+                    objectName: "mediaButton"
                     text: qsTr("Media")
                     onClicked: win.openMediaDialog()
                     Material.roundedScale: Math.min(4, theme.radius)
@@ -1033,8 +1090,8 @@ ApplicationWindow {
             }
             Rectangle {
                 anchors.centerIn: parent
-                width: Math.min(560, parent.width - 48)
-                height: 470
+                width: Math.min(640, parent.width - 48)
+                height: Math.min(540, parent.height - 48)
                 color: "#18181b"
                 radius: Math.min(8, theme.radius)
                 border.color: theme.accent
@@ -1065,6 +1122,7 @@ ApplicationWindow {
                             Material.roundedScale: Math.min(4, theme.radius)
                         }
                         Button {
+                            objectName: "fetchFormatsButton"
                             text: qsTr("Fetch formats")
                             onClicked: win.fetchMediaFormats()
                             Material.roundedScale: Math.min(4, theme.radius)
@@ -1084,7 +1142,17 @@ ApplicationWindow {
                         textRole: "label"
                         valueRole: "id"
                         displayText: currentIndex >= 0 ? currentText : qsTr("Best available")
+                        popup.width: Math.max(width, 680)
                         Material.roundedScale: Math.min(4, theme.radius)
+                    }
+                    Label {
+                        objectName: "videoFormatMeta"
+                        Layout.fillWidth: true
+                        visible: videoCombo.currentIndex >= 0
+                        text: videoCombo.currentIndex >= 0 ? win.formatMeta(videoFormats[videoCombo.currentIndex]) : ""
+                        wrapMode: Text.WordWrap
+                        color: "#888"
+                        font.pixelSize: 11
                     }
                     Label { text: qsTr("Audio format") }
                     ComboBox {
@@ -1095,7 +1163,17 @@ ApplicationWindow {
                         textRole: "label"
                         valueRole: "id"
                         displayText: currentIndex >= 0 ? currentText : qsTr("Best available")
+                        popup.width: Math.max(width, 680)
                         Material.roundedScale: Math.min(4, theme.radius)
+                    }
+                    Label {
+                        objectName: "audioFormatMeta"
+                        Layout.fillWidth: true
+                        visible: audioCombo.currentIndex >= 0
+                        text: audioCombo.currentIndex >= 0 ? win.formatMeta(audioFormats[audioCombo.currentIndex]) : ""
+                        wrapMode: Text.WordWrap
+                        color: "#888"
+                        font.pixelSize: 11
                     }
                     RowLayout {
                         Layout.fillWidth: true
@@ -1140,6 +1218,7 @@ ApplicationWindow {
                         }
                         Item { Layout.fillWidth: true }
                         Button {
+                            objectName: "startMediaButton"
                             text: qsTr("Start")
                             onClicked: win.startMedia()
                             Material.roundedScale: Math.min(4, theme.radius)
