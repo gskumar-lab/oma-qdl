@@ -370,7 +370,7 @@ esac
         const QString script = dir.filePath("downloader.sh");
         const QString body = R"sh(#!/bin/sh
 case "$2" in
-  active) echo '{"ok":true,"data":[{"id":"GID1","kind":"aria2","name":"movie.mkv","progress":42}]}' ;;
+  active) echo '{"ok":true,"data":[{"id":"GID1","kind":"aria2","name":"movie.mkv","progress":42,"state":"paused","info":"Downloading"},{"id":"GID2","kind":"aria2","name":"active.mkv","progress":55,"state":"active","info":"Downloading"},{"id":"GID3","kind":"yt","name":"Waiting for metadata…","progress":0,"state":"running","info":"Waiting for metadata…"}]}' ;;
   queue) echo '{"ok":true,"data":[{"id":"ytjob","kind":"ytjob","label":"failed-video.mkv","detail":"url","job":"/tmp/job_x"}]}' ;;
   limit) echo '{"ok":true,"data":{"limit":"0"}}' ;;
   history) echo '{"ok":true,"data":[{"text":"a past download"}]}' ;;
@@ -402,9 +402,36 @@ esac
         QQuickItem *content = window->contentItem();
         QVERIFY(content);
 
-        QCOMPARE(backend.active().size(), 1);
+        QCOMPARE(backend.active().size(), 3);
         QCOMPARE(textsNamed(content, "activeNameLabel").value(0), QString("movie.mkv"));
         QCOMPARE(textsNamed(content, "activeProgressLabel").value(0), QString("42%"));
+
+        // Every row carries its own status badge. The explicit task state wins
+        // over the script's generic `info`, while a specific info string such
+        // as "Waiting for metadata…" is preserved.
+        QCOMPARE(textsNamed(content, "activeStatusLabel"),
+                 QStringList({"Paused", "Downloading", "Waiting for metadata…"}));
+        const QStringList details = textsNamed(content, "activeDetailLabel");
+        QVERIFY(details.value(0).startsWith("ID: GID1 · "));
+        QVERIFY(details.value(1).startsWith("ID: GID2 · "));
+        QVERIFY(details.value(2).startsWith("ID: GID3 · "));
+
+        // A running task offers Pause/Cancel; a paused task offers
+        // Resume/Cancel. Never show both pause and resume on the same row.
+        const QList<QQuickItem *> pauses = itemsNamed(content, "activePauseDirect");
+        const QList<QQuickItem *> resumes = itemsNamed(content, "activeResumeDirect");
+        const QList<QQuickItem *> cancels = itemsNamed(content, "activeCancelDirect");
+        QCOMPARE(pauses.size(), 3);
+        QCOMPARE(resumes.size(), 3);
+        QCOMPARE(cancels.size(), 3);
+        QVERIFY(!pauses.value(0)->isVisible());
+        QVERIFY(pauses.value(1)->isVisible());
+        QVERIFY(pauses.value(2)->isVisible());
+        QVERIFY(resumes.value(0)->isVisible());
+        QVERIFY(!resumes.value(1)->isVisible());
+        QVERIFY(!resumes.value(2)->isVisible());
+        for (QQuickItem *cancel : cancels)
+            QVERIFY(cancel->isVisible());
 
         auto *tabs = itemNamed(content, "tabs");
         QVERIFY(tabs);
@@ -441,7 +468,8 @@ esac
         QVERIFY(write(dir.filePath("active.json"), QByteArray(
             "{\"ok\":true,\"data\":[\n"
             "  {\"id\":\"GID1\",\"kind\":\"aria2\",\"name\":\"one.mkv\",\"progress\":10},\n"
-            "  {\"id\":\"GID2\",\"kind\":\"yt\",\"name\":\"two.mkv\",\"progress\":20}\n"
+            "  {\"id\":\"GID2\",\"kind\":\"yt\",\"name\":\"two.mkv\",\"progress\":20},\n"
+            "  {\"id\":\"GID5\",\"kind\":\"yt\",\"name\":\"paused.mkv\",\"progress\":30,\"state\":\"paused\",\"info\":\"Downloading\"}\n"
             "]}\n"
         )));
         QVERIFY(write(dir.filePath("queue.json"), QByteArray(
@@ -513,7 +541,7 @@ esac
         QQuickItem *content = window->contentItem();
         QVERIFY(content);
         QObject *root = engine.rootObjects().first();
-        QCOMPARE(backend.active().size(), 2);
+        QCOMPARE(backend.active().size(), 3);
         QCOMPARE(backend.queue().size(), 4);
         QCOMPARE(backend.history().size(), 2);
         QCOMPARE(backend.completed().size(), 2);
@@ -542,16 +570,28 @@ esac
             return list;
         };
 
-        // Active: direct buttons on every row.
+        // Active: each row only shows the action that fits its current state.
         const int activeStart = readActions().size();
+        const QList<QQuickItem *> pauseButtons = itemsNamed(content, "activePauseDirect");
+        const QList<QQuickItem *> resumeButtons = itemsNamed(content, "activeResumeDirect");
+        QCOMPARE(pauseButtons.size(), 3);
+        QCOMPARE(resumeButtons.size(), 3);
+        QVERIFY(pauseButtons.value(0)->isVisible());
+        QVERIFY(pauseButtons.value(1)->isVisible());
+        QVERIFY(!pauseButtons.value(2)->isVisible());
+        QVERIFY(!resumeButtons.value(0)->isVisible());
+        QVERIFY(!resumeButtons.value(1)->isVisible());
+        QVERIFY(resumeButtons.value(2)->isVisible());
         for (int row = 0; row < 2; ++row) {
             QVERIFY(clickNth("activePauseDirect", row));
-            QVERIFY(clickNth("activeResumeDirect", row));
             QVERIFY(clickNth("activeCancelDirect", row));
         }
+        QVERIFY(clickNth("activeResumeDirect", 2));
+        QVERIFY(clickNth("activeCancelDirect", 2));
         QCOMPARE(sorted(readActions().mid(activeStart)), sorted(QStringList({
-            "--json pause GID1", "--json resume GID1", "--json cancel GID1",
-            "--json pause GID2", "--json resume GID2", "--json cancel GID2"
+            "--json pause GID1", "--json cancel GID1",
+            "--json pause GID2", "--json cancel GID2",
+            "--json resume GID5", "--json cancel GID5"
         })));
 
         // Row checkboxes toggle one row without touching the rest.
@@ -577,32 +617,57 @@ esac
         QVERIFY(QMetaObject::invokeMethod(root, "rebuildViews"));
         QTest::qWait(50);
 
-        // Active: batch buttons for the selected rows.
+        // Active: batch actions only receive the tasks they apply to.
         int before = readActions().size();
         QVERIFY(clickNth("selectAllButton", 0));
-        QCOMPARE(root->property("selectedActive").toMap().size(), 2);
+        QCOMPARE(root->property("selectedActive").toMap().size(), 3);
+        auto *pauseSelected = itemNamed(content, "activePauseSelected");
+        auto *resumeSelected = itemNamed(content, "activeResumeSelected");
+        auto *cancelSelected = itemNamed(content, "activeCancelSelected");
+        QVERIFY(pauseSelected->property("enabled").toBool());
+        QVERIFY(resumeSelected->property("enabled").toBool());
+        QVERIFY(cancelSelected->property("enabled").toBool());
         QVERIFY(clickNth("activePauseSelected", 0));
         QVERIFY(clickNth("activeResumeSelected", 0));
         QVERIFY(clickNth("activeCancelSelected", 0));
         QCOMPARE(sorted(readActions().mid(before)), sorted(QStringList({
             "--json pause GID1", "--json pause GID2",
-            "--json resume GID1", "--json resume GID2",
-            "--json cancel GID1", "--json cancel GID2"
+            "--json resume GID5",
+            "--json cancel GID1", "--json cancel GID2", "--json cancel GID5"
         })));
+
+        // A paused-only selection cannot be paused again.
+        QVERIFY(clickNth("clearSelectionButton", 0));
+        QCOMPARE(root->property("selectedActive").toMap().size(), 0);
+        QVERIFY(clickNth("activeRowCheck", 2));
+        QCOMPARE(root->property("selectedActive").toMap().size(), 1);
+        QVERIFY(root->property("selectedActive").toMap().contains("GID5"));
+        QVERIFY(!pauseSelected->property("enabled").toBool());
+        QVERIFY(resumeSelected->property("enabled").toBool());
+        QVERIFY(cancelSelected->property("enabled").toBool());
+        QVERIFY(clickNth("clearSelectionButton", 0));
 
         auto *tabs = itemNamed(content, "tabs");
         QVERIFY(tabs);
 
-        // Waiting: direct buttons use job for ytjob and detail for the rest.
+        // Waiting: paused aria2 rows offer Resume; other rows use Retry/Clear.
         tabs->setProperty("currentIndex", 1);
         QTest::qWait(150);
         window->grabWindow();
+        const QList<QQuickItem *> queueResumes = itemsNamed(content, "queueResumeDirect");
+        QCOMPARE(queueResumes.size(), 4);
+        QVERIFY(!queueResumes.value(0)->isVisible());
+        QVERIFY(queueResumes.value(1)->isVisible());
+        QVERIFY(!queueResumes.value(2)->isVisible());
+        QVERIFY(!queueResumes.value(3)->isVisible());
         before = readActions().size();
         for (int row = 0; row < 4; ++row) {
             QVERIFY(clickNth("queueRetryDirect", row));
             QVERIFY(clickNth("queueClearDirect", row));
         }
+        click(queueResumes.value(1));
         QCOMPARE(sorted(readActions().mid(before)), sorted(QStringList({
+            "--json resume GID3",
             "--json retry ytjob /tmp/job_x", "--json clear ytjob /tmp/job_x",
             "--json retry aria2 GID3", "--json clear aria2 GID3",
             "--json retry error GID4", "--json clear error GID4",
@@ -631,11 +696,15 @@ esac
         before = readActions().size();
         QVERIFY(clickNth("selectAllButton", 0));
         QCOMPARE(root->property("selectedQueue").toMap().size(), 4);
+        auto *queueResumeSelected = itemNamed(content, "queueResumeSelected");
+        QVERIFY(queueResumeSelected->property("enabled").toBool());
+        QVERIFY(clickNth("queueResumeSelected", 0));
         QVERIFY(clickNth("queueRetrySelected", 0));
         QVERIFY(clickNth("queueClearSelected", 0));
         QVERIFY(clickNth("clearSelectionButton", 0));
         QCOMPARE(root->property("selectedQueue").toMap().size(), 0);
         QCOMPARE(sorted(readActions().mid(before)), sorted(QStringList({
+            "--json resume GID3",
             "--json retry ytjob /tmp/job_x", "--json clear ytjob /tmp/job_x",
             "--json retry aria2 GID3", "--json clear aria2 GID3",
             "--json retry error GID4", "--json clear error GID4",
@@ -790,21 +859,22 @@ esac
         const qreal centerX = content->mapToScene(QPointF(content->width() / 2, 0)).x();
         QVERIFY(preset->mapToScene(QPointF(0, 0)).x() < centerX);
 
-        // The A-/A+ control changes the persisted UI text size.
-        auto *textDown = itemNamed(content, "textSizeDown");
-        auto *textUp = itemNamed(content, "textSizeUp");
+        // The dropdown changes the persisted UI text size.
+        auto *textCombo = itemNamed(content, "textSizeCombo");
         auto *textLabel = itemNamed(content, "textSizeLabel");
-        QVERIFY(textDown);
-        QVERIFY(textUp);
+        QVERIFY(textCombo);
         QVERIFY(textLabel);
+        QCOMPARE(textLabel->property("text").toString(), QString("Text size"));
         QCOMPARE(theme.textSize(), 14);
-        QCOMPARE(textLabel->property("text").toString(), QString("Text 14"));
-        click(textUp);
-        QCOMPARE(theme.textSize(), 16);
-        QCOMPARE(textLabel->property("text").toString(), QString("Text 16"));
-        click(textDown);
+        QCOMPARE(textCombo->property("currentIndex").toInt(), 1);
+        QCOMPARE(textCombo->property("displayText").toString(), QString("Default (14)"));
+        textCombo->setProperty("currentIndex", 3);
+        QCOMPARE(theme.textSize(), 18);
+        QCOMPARE(textCombo->property("displayText").toString(), QString("Extra large (18)"));
+        textCombo->setProperty("currentIndex", 0);
+        QCOMPARE(theme.textSize(), 12);
+        textCombo->setProperty("currentIndex", 1);
         QCOMPARE(theme.textSize(), 14);
-        QCOMPARE(textLabel->property("text").toString(), QString("Text 14"));
 
         // The checkbox switches between Omarchy and the default theme.
         auto *themeCheck = itemNamed(content, "themeFollowCheck");
@@ -1040,6 +1110,41 @@ esac
         QVERIFY(QMetaObject::invokeMethod(root, "rebuildViews"));
         QTest::qWait(50);
         QCOMPARE(root->property("shownActive").toList().size(), 1);
+
+        qunsetenv("OMA_QDL_SCRIPT");
+    }
+
+    void qmlTextSizeShortcuts()
+    {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        QVERIFY(write(script, QByteArray("#!/bin/sh\n"
+                                         "echo '{\"ok\":true,\"data\":{\"active\":[],\"queue\":[],\"limit\":\"0\",\"history\":[],\"completed\":[]}}'\n")));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+
+        Translator translator("/nonexistent", QDir::currentPath() + "/../../src/i18n");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl::fromLocalFile(QFileInfo("../../src/Main.qml").absoluteFilePath()));
+        QVERIFY2(!engine.rootObjects().isEmpty(), "Main.qml failed to load");
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->show();
+        window->requestActivate();
+        QTest::qWait(200);
+
+        QCOMPARE(theme.textSize(), 14);
+        QTest::keyClick(window, Qt::Key_Plus, Qt::ControlModifier);
+        QTest::qWait(50);
+        QCOMPARE(theme.textSize(), 16);
+        QTest::keyClick(window, Qt::Key_Minus, Qt::ControlModifier);
+        QTest::qWait(50);
+        QCOMPARE(theme.textSize(), 14);
 
         qunsetenv("OMA_QDL_SCRIPT");
     }

@@ -540,8 +540,15 @@ json_formats() {
 # One yt-dlp job as a JSON object. The PID file is authoritative: pgrep would
 # match unrelated processes and break as soon as the command line changes.
 json_task_from_yt_dir() {
-    local d="$1" pid name="" pct spd="N/A" eta="N/A" dest latest datafile info
+    local d="$1" pid name="" pct spd="N/A" eta="N/A" dest latest datafile info state="running"
     pid=$(get_ytdlp_pid "$d") || return 1
+
+    # `pause` stops the yt-dlp process with SIGSTOP. It is still alive, so the
+    # PID file remains valid, but the snapshot must not keep calling it active.
+    local proc_state
+    proc_state=$(ps -o stat= -p "$pid" 2>/dev/null)
+    proc_state=${proc_state//[[:space:]]/}
+    [[ "$proc_state" == T* ]] && state="paused"
 
     if [[ -f "$d/progress.log" ]]; then
         # yt-dlp uses "Destination:" for direct downloads and "Merging formats
@@ -585,7 +592,9 @@ json_task_from_yt_dir() {
         fi
     fi
 
-    if [[ -n "$name" && "$name" != "Waiting for metadata…" ]]; then
+    if [[ "$state" == "paused" ]]; then
+        info="Paused"
+    elif [[ -n "$name" && "$name" != "Waiting for metadata…" ]]; then
         info="Downloading"
     else
         name="Waiting for metadata…"
@@ -593,10 +602,10 @@ json_task_from_yt_dir() {
     fi
 
     jq -n --arg id "YTDLP-$pid" --arg kind yt --arg name "$name" \
-        --arg info "$info" --arg error "" --arg speed "${spd:-N/A}" --arg eta "${eta:-N/A}" \
+        --arg state "$state" --arg info "$info" --arg error "" --arg speed "${spd:-N/A}" --arg eta "${eta:-N/A}" \
         --arg job "$d" --argjson progress "${pct:-0}" \
         '{id: $id, kind: $kind, name: $name, progress: $progress, speed: $speed, eta: $eta,
-          state: "running", info: $info, error: $error, total: 0, completed: 0, job: $job}'
+          state: $state, info: $info, error: $error, total: 0, completed: 0, job: $job}'
 }
 
 json_active() {
@@ -782,7 +791,12 @@ control_task() {
         case "$action" in
             pause)  kill -STOP "$pid" 2>/dev/null || json_fail "Cannot pause process $pid" ;;
             resume) kill -CONT "$pid" 2>/dev/null || json_fail "Cannot resume process $pid" ;;
-            cancel) kill -TERM "$pid" 2>/dev/null || json_fail "Cannot stop process $pid" ;;
+            cancel)
+                # A SIGSTOP'd process keeps SIGTERM pending until it is
+                # continued, so wake it before asking it to stop.
+                kill -CONT "$pid" 2>/dev/null || true
+                kill -TERM "$pid" 2>/dev/null || json_fail "Cannot stop process $pid"
+                ;;
             *) json_fail "Unknown action: $action" ;;
         esac
         return 0

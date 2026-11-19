@@ -45,7 +45,12 @@ ApplicationWindow {
     property string completionMessage: ""
 
     property var selectedActive: ({})
+    // Bindings cannot reliably track map keys read through helper functions,
+    // so the state-aware action buttons depend on this scalar mirror instead.
+    property int selectedActiveCount: 0
     property var selectedQueue: ({})
+    // Scalar mirror for the queue toolbar's state-aware Resume action.
+    property int selectedQueueResumeCount: 0
     property var selectedHistory: ({})
     property var selectedCompleted: ({})
     property var shownActive: []
@@ -89,8 +94,14 @@ ApplicationWindow {
 
     function setSelection(mapName, map) {
         switch (mapName) {
-        case "selectedActive": win.selectedActive = map; break
-        case "selectedQueue": win.selectedQueue = map; break
+        case "selectedActive":
+            win.selectedActive = map
+            win.selectedActiveCount = Object.keys(map).length
+            break
+        case "selectedQueue":
+            win.selectedQueue = map
+            win.selectedQueueResumeCount = win.selectedQueueResumeIds().length
+            break
         case "selectedHistory": win.selectedHistory = map; break
         default: win.selectedCompleted = map
         }
@@ -118,11 +129,30 @@ ApplicationWindow {
         return keys
     }
 
-    function selectedActiveIds() {
+    // Actions only receive the selected tasks for which they make sense: a
+    // paused task is resumed, a running task is paused, and finished or failed
+    // tasks are never sent another control action.
+    function selectedActiveIds(action) {
         var ids = []
         for (var i = 0; i < backend.active.length; ++i) {
             var item = backend.active[i]
-            if (win.selectedActive[win.keyActive(item)]) ids.push(String(item.id || ""))
+            if (!win.selectedActive[win.keyActive(item)]) continue
+            var paused = win.taskIsPaused(item)
+            var done = win.taskIsDone(item)
+            if (action === "pause" && (paused || done)) continue
+            if (action === "resume" && !paused) continue
+            if (action === "cancel" && done) continue
+            ids.push(String(item.id || ""))
+        }
+        return ids
+    }
+
+    function selectedQueueResumeIds() {
+        var ids = []
+        for (var i = 0; i < backend.queue.length; ++i) {
+            var item = backend.queue[i]
+            if (win.selectedQueue[win.keyQueue(item)] && item.kind === "aria2")
+                ids.push(String(item.detail || item.id || ""))
         }
         return ids
     }
@@ -330,10 +360,56 @@ ApplicationWindow {
     function taskState(task) {
         var error = String(task.error || "")
         if (error) return qsTr("Error: %1").arg(error)
+
+        // `info` is a free-form detail from the script and often stays at its
+        // generic "Downloading" value. The explicit task state must win so a
+        // paused or queued task is not mislabeled as downloading.
+        var state = String(task.state || "").toLowerCase()
+        switch (state) {
+        case "paused": return qsTr("Paused")
+        case "queued":
+        case "waiting": return qsTr("Queued")
+        case "complete":
+        case "completed": return qsTr("Completed")
+        case "canceled":
+        case "cancelled":
+        case "removed": return qsTr("Canceled")
+        }
+
         var info = String(task.info || "")
+        if (info && info !== "Downloading") return info
+        if (state === "active" || state === "running") return qsTr("Downloading")
         if (info) return info
-        var state = String(task.state || "")
-        return state ? state.charAt(0).toUpperCase() + state.slice(1) : qsTr("Downloading")
+        if (state) return state.charAt(0).toUpperCase() + state.slice(1)
+        return qsTr("Downloading")
+    }
+
+    function taskIsPaused(task) {
+        var state = String(task.state || "").toLowerCase()
+        return state === "paused" || String(task.info || "").toLowerCase() === "paused"
+    }
+
+    function taskIsDone(task) {
+        var state = String(task.state || "").toLowerCase()
+        return state === "complete" || state === "completed" || state === "error"
+               || state === "canceled" || state === "cancelled" || state === "removed"
+    }
+
+    // Short state shown on each row. Error details stay in the detail line, so
+    // the badge remains readable even when the script reports a long message.
+    function taskStatus(task) {
+        var text = taskState(task)
+        var colon = text.indexOf(":")
+        return colon > 0 ? text.slice(0, colon) : text
+    }
+
+    function taskStatusColor(task) {
+        var state = String(task.state || "").toLowerCase()
+        if (task.error || state === "error") return win.dangerColor
+        if (win.taskIsPaused(task)) return win.warningColor
+        if (state === "queued" || state === "waiting") return win.infoColor
+        if (win.taskIsDone(task)) return win.mutedColor
+        return win.successColor
     }
 
     function taskDetail(task) {
@@ -509,6 +585,18 @@ ApplicationWindow {
         sequence: "Ctrl+L"
         context: Qt.ApplicationShortcut
         onActivated: urlField.forceActiveFocus()
+    }
+    Shortcut {
+        objectName: "textSizeIncreaseShortcut"
+        sequences: ["Ctrl++", "Ctrl+="]
+        context: Qt.ApplicationShortcut
+        onActivated: theme.textSize = Math.min(18, theme.textSize + 2)
+    }
+    Shortcut {
+        objectName: "textSizeDecreaseShortcut"
+        sequence: "Ctrl+-"
+        context: Qt.ApplicationShortcut
+        onActivated: theme.textSize = Math.max(12, theme.textSize - 2)
     }
     Shortcut {
         objectName: "filterShortcut"
@@ -720,28 +808,28 @@ ApplicationWindow {
                             QdlQuietButton {
                                 objectName: "activePauseSelected"
                                 text: qsTr("Pause selected")
-                                enabled: win.selectedActiveIds().length > 0
-                                onClicked: backend.pauseMany(win.selectedActiveIds())
+                                enabled: win.selectedActiveCount > 0 && win.selectedActiveIds("pause").length > 0
+                                onClicked: backend.pauseMany(win.selectedActiveIds("pause"))
                                 Material.roundedScale: Math.min(4, theme.radius)
                             }
                             QdlQuietButton {
                                 objectName: "activeResumeSelected"
                                 text: qsTr("Resume selected")
-                                enabled: win.selectedActiveIds().length > 0
-                                onClicked: backend.resumeMany(win.selectedActiveIds())
+                                enabled: win.selectedActiveCount > 0 && win.selectedActiveIds("resume").length > 0
+                                onClicked: backend.resumeMany(win.selectedActiveIds("resume"))
                                 Material.roundedScale: Math.min(4, theme.radius)
                             }
                             QdlQuietButton {
                                 objectName: "activeCancelSelected"
                                 danger: true
                                 text: qsTr("Cancel selected")
-                                enabled: win.selectedActiveIds().length > 0
-                                onClicked: backend.cancelMany(win.selectedActiveIds())
+                                enabled: win.selectedActiveCount > 0 && win.selectedActiveIds("cancel").length > 0
+                                onClicked: backend.cancelMany(win.selectedActiveIds("cancel"))
                                 Material.roundedScale: Math.min(4, theme.radius)
                             }
                             Item { Layout.fillWidth: true }
                             Label {
-                                text: qsTr("%1 selected").arg(win.selectedActiveIds().length)
+                                text: qsTr("%1 selected").arg(win.selectedActiveCount)
                                 color: win.mutedColor
                             }
                         }
@@ -819,6 +907,28 @@ ApplicationWindow {
                                             elide: Text.ElideRight
                                             font.bold: true
                                         }
+                                        Rectangle {
+                                            id: statusChip
+                                            implicitWidth: Math.min(150, statusText.implicitWidth + 16)
+                                            implicitHeight: fs(20)
+                                            color: Qt.rgba(statusText.color.r, statusText.color.g,
+                                                           statusText.color.b, 0.12)
+                                            border.width: 1
+                                            border.color: Qt.rgba(statusText.color.r, statusText.color.g,
+                                                                  statusText.color.b, 0.45)
+                                            radius: Math.min(3, theme.radius)
+                                            Label {
+                                                id: statusText
+                                                objectName: "activeStatusLabel"
+                                                anchors.centerIn: parent
+                                                width: Math.min(134, implicitWidth)
+                                                text: win.taskStatus(modelData)
+                                                color: win.taskStatusColor(modelData)
+                                                elide: Text.ElideRight
+                                                font.pixelSize: fs(10)
+                                                font.bold: true
+                                            }
+                                        }
                                         Label {
                                             text: modelData.kind === "yt" ? "yt-dlp" : "aria2"
                                             color: theme.accent
@@ -845,20 +955,23 @@ ApplicationWindow {
                                     RowLayout {
                                         Layout.fillWidth: true
                                         Label {
+                                            objectName: "activeDetailLabel"
                                             Layout.fillWidth: true
-                                            text: win.taskState(modelData) + " · " + win.taskDetail(modelData)
+                                            text: modelData.error ? win.taskState(modelData) : win.taskDetail(modelData)
                                             elide: Text.ElideRight
                                             color: modelData.error ? "#ff8888" : "#aaa"
                                             font.pixelSize: fs(11)
                                         }
                                         QdlQuietButton {
                                             objectName: "activePauseDirect"
+                                            visible: !win.taskIsPaused(modelData) && !win.taskIsDone(modelData)
                                             text: qsTr("Pause")
                                             onClicked: backend.pause(modelData.id)
                                             Material.roundedScale: Math.min(4, theme.radius)
                                         }
                                         QdlQuietButton {
                                             objectName: "activeResumeDirect"
+                                            visible: win.taskIsPaused(modelData)
                                             text: qsTr("Resume")
                                             onClicked: backend.resume(modelData.id)
                                             Material.roundedScale: Math.min(4, theme.radius)
@@ -866,6 +979,7 @@ ApplicationWindow {
                                         QdlQuietButton {
                                             objectName: "activeCancelDirect"
                                             danger: true
+                                            visible: !win.taskIsDone(modelData)
                                             text: qsTr("Cancel")
                                             onClicked: backend.cancel(modelData.id)
                                             Material.roundedScale: Math.min(4, theme.radius)
@@ -893,6 +1007,13 @@ ApplicationWindow {
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 8
+                            QdlQuietButton {
+                                objectName: "queueResumeSelected"
+                                text: qsTr("Resume selected")
+                                enabled: win.selectedQueueResumeCount > 0
+                                onClicked: backend.resumeMany(win.selectedQueueResumeIds())
+                                Material.roundedScale: Math.min(4, theme.radius)
+                            }
                             QdlQuietButton {
                                 objectName: "queueRetrySelected"
                                 text: qsTr("Retry selected")
@@ -1002,6 +1123,13 @@ ApplicationWindow {
                                             color: win.mutedColor
                                             font.pixelSize: fs(11)
                                         }
+                                    }
+                                    QdlQuietButton {
+                                        objectName: "queueResumeDirect"
+                                        visible: modelData.kind === "aria2"
+                                        text: qsTr("Resume")
+                                        onClicked: backend.resume(win.queueValue(modelData))
+                                        Material.roundedScale: Math.min(4, theme.radius)
                                     }
                                     QdlQuietButton {
                                         objectName: "queueRetryDirect"
@@ -1370,35 +1498,40 @@ ApplicationWindow {
                             implicitWidth: 22
                             implicitHeight: 22
                         }
-                        QdlQuietButton {
-                            objectName: "textSizeDown"
-                            implicitHeight: 30
-                            labelSize: 12
-                            leftPadding: 8
-                            rightPadding: 8
-                            text: "A-"
-                            enabled: theme.textSize > 12
-                            onClicked: theme.textSize = Math.max(12, theme.textSize - 2)
-                            ToolTip.visible: hovered
-                            ToolTip.text: qsTr("Smaller text")
-                        }
                         Label {
                             objectName: "textSizeLabel"
-                            text: qsTr("Text %1").arg(theme.textSize)
+                            text: qsTr("Text size")
                             color: win.mutedColor
                             font.pixelSize: fs(11)
                         }
-                        QdlQuietButton {
-                            objectName: "textSizeUp"
-                            implicitHeight: 30
-                            labelSize: 12
-                            leftPadding: 8
-                            rightPadding: 8
-                            text: "A+"
-                            enabled: theme.textSize < 18
-                            onClicked: theme.textSize = Math.min(18, theme.textSize + 2)
+                        QdlCombo {
+                            id: textSizeCombo
+                            objectName: "textSizeCombo"
+                            Layout.preferredWidth: 190
+                            model: [
+                                { label: qsTr("Small (12)"), value: 12 },
+                                { label: qsTr("Default (14)"), value: 14 },
+                                { label: qsTr("Large (16)"), value: 16 },
+                                { label: qsTr("Extra large (18)"), value: 18 }
+                            ]
+                            textRole: "label"
+                            currentIndex: (theme.textSize - 12) / 2
+                            onCurrentIndexChanged: {
+                                if (currentIndex < 0 || currentIndex >= model.length)
+                                    return
+                                var value = model[currentIndex].value
+                                if (theme.textSize !== value)
+                                    theme.textSize = value
+                            }
                             ToolTip.visible: hovered
-                            ToolTip.text: qsTr("Larger text")
+                            ToolTip.text: qsTr("Text size (Ctrl+Plus / Ctrl+Minus)")
+
+                            Connections {
+                                target: theme
+                                function onChanged() {
+                                    textSizeCombo.currentIndex = (theme.textSize - 12) / 2
+                                }
+                            }
                         }
                         CheckBox {
                             id: themeFollowCheck
@@ -1753,6 +1886,7 @@ ApplicationWindow {
                         text: qsTr("Space — add the URL above\n"
                                    + "Ctrl+L — focus the URL field\n"
                                    + "Ctrl+M — media options\n"
+                                   + "Ctrl+Plus / Ctrl+Minus — text size\n"
                                    + "/ — filter the current list\n"
                                    + "Ctrl+1/2/3/4 — switch tabs\n"
                                    + "Q — quit\n"

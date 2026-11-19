@@ -178,6 +178,37 @@ SNAPSHOT=$(XDG_DATA_HOME="$TMP/data" \
 printf '%s\n' "$SNAPSHOT" | jq -e \
   '.ok == true and (.data | has("active") and has("queue") and has("limit") and has("history") and has("completed"))' > /dev/null
 
+# A yt-dlp job stopped in the background is paused, not silently "Downloading".
+PAUSED_JOB="$TMP/data/qdl/yt-dlp/job_paused"
+mkdir -p "$PAUSED_JOB/data"
+bash -c 'exec -a yt-dlp sleep 30' &
+PAUSED_PID=$!
+sleep 0.2
+kill -STOP "$PAUSED_PID"
+printf '%s\n' "$PAUSED_PID" > "$PAUSED_JOB/pid"
+printf '%s\n' 'https://example.org/paused' > "$PAUSED_JOB/url.txt"
+printf 'Destination: /tmp/paused-video.mp4\n' > "$PAUSED_JOB/progress.log"
+PAUSED_ACTIVE=$(XDG_DATA_HOME="$TMP/data" bash "$ROOT/data/integrated-downloader.sh" --json active)
+printf '%s\n' "$PAUSED_ACTIVE" | jq -e --arg id "YTDLP-$PAUSED_PID" \
+  '.data[] | select(.id == $id) | (.state == "paused" and .info == "Paused")' > /dev/null
+CANCEL_OUT=$(XDG_DATA_HOME="$TMP/data" bash "$ROOT/data/integrated-downloader.sh" \
+  --json cancel "YTDLP-$PAUSED_PID")
+printf '%s\n' "$CANCEL_OUT" | jq -e '.ok == true' > /dev/null
+i=0
+while [ "$i" -lt 50 ]; do
+  PAUSED_STATE=$(ps -o stat= -p "$PAUSED_PID" 2>/dev/null | tr -d '[:space:]')
+  [ -z "$PAUSED_STATE" ] && break
+  case "$PAUSED_STATE" in Z*) break ;; esac
+  sleep 0.1
+  i=$((i + 1))
+done
+case "$PAUSED_STATE" in
+  ""|Z*) ;;
+  *) echo "cancel did not stop a paused yt-dlp job" >&2; exit 1 ;;
+esac
+wait "$PAUSED_PID" 2>/dev/null || true
+rm -rf "$PAUSED_JOB"
+
 # Speed limits persist as normalized bytes and do not start an idle daemon.
 # Use a spare RPC port so a real daemon on this machine cannot answer instead.
 QDL_RPC_PORT=6899 XDG_DATA_HOME="$TMP/data" bash "$ROOT/data/integrated-downloader.sh" --json setlimit 1.5M > /dev/null

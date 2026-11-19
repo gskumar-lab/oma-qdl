@@ -51,6 +51,7 @@ to `/usr/share/oma-qdl/`. Point `OMA_QDL_SCRIPT` at another copy when developing
 | `Space` | Add the URL in the field |
 | `Ctrl+L` | Focus the URL field |
 | `Ctrl+M` | Open media options |
+| `Ctrl+Plus` / `Ctrl+Minus` | Increase / decrease UI text size |
 | `/` | Filter the current list |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` / `Ctrl+4` | Active / Waiting / History / Completed |
 | `?` | Show shortcuts |
