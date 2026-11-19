@@ -372,10 +372,15 @@ void Backend::fetchFormats(const QString &url, bool playlist) {
     }
 
     if (m_formatsProcess) {
-        m_formatsProcess->kill();
-        m_formatsProcess->waitForFinished(1000);
-        m_formatsProcess->deleteLater();
+        // A newer request supersedes the old one. Disconnect it before killing
+        // so its failure cannot clear the formats (or the spinner) of the new
+        // request while we are waiting for the old process to die.
+        QProcess *previous = m_formatsProcess;
         m_formatsProcess = nullptr;
+        previous->disconnect(this);
+        previous->kill();
+        previous->waitForFinished(1000);
+        previous->deleteLater();
     }
 
     auto *process = new QProcess(this);
@@ -386,8 +391,9 @@ void Backend::fetchFormats(const QString &url, bool playlist) {
     connect(timeout, &QTimer::timeout, process, [process] { process->kill(); });
 
     auto fail = [this, process](const QString &message) {
-        if (m_formatsProcess == process)
-            m_formatsProcess = nullptr;
+        if (m_formatsProcess != process)
+            return;
+        m_formatsProcess = nullptr;
         setStatus(message);
         emit formatsFailed(message);
         process->deleteLater();
@@ -398,6 +404,12 @@ void Backend::fetchFormats(const QString &url, bool playlist) {
         fail(tr("Could not fetch formats for this URL"));
     });
     connect(process, &QProcess::finished, this, [this, process, fail](int code, QProcess::ExitStatus status) {
+        // A superseded process is disconnected, but guard anyway so a late
+        // signal cannot overwrite the current request.
+        if (m_formatsProcess != process) {
+            process->deleteLater();
+            return;
+        }
         if (code != 0 || status != QProcess::NormalExit) {
             const QString fromScript = QString::fromUtf8(process->readAllStandardError()).trimmed();
             fail(fromScript.isEmpty() ? tr("Could not fetch formats for this URL")
@@ -407,8 +419,7 @@ void Backend::fetchFormats(const QString &url, bool playlist) {
 
         QJsonParseError parseError;
         const QJsonDocument document = QJsonDocument::fromJson(process->readAllStandardOutput(), &parseError);
-        if (m_formatsProcess == process)
-            m_formatsProcess = nullptr;
+        m_formatsProcess = nullptr;
         process->deleteLater();
 
         if (parseError.error != QJsonParseError::NoError || !document.isObject() ||

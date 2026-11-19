@@ -1,0 +1,26 @@
+{
+  "ok": true,
+  "data": [
+    {
+      "id": "137",
+      "kind": "video",
+      "label": "1080p · 1920x1080 · 60 fps · mp4 · 100 MiB · avc1 · default",
+      "fps": 60,
+      "size": 104857600,
+      "channels": 0,
+      "language": "",
+      "is_default": true
+    },
+    {
+      "id": "140",
+      "kind": "audio",
+      "label": "medium · m4a · 2 ch · 128 kbps · 4 MiB · en · default",
+      "fps": 0,
+      "size": 4194304,
+      "channels": 2,
+      "language": "en",
+      "abr": 128,
+      "is_default": true
+    }
+  ]
+}

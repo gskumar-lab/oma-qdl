@@ -11,11 +11,30 @@ ApplicationWindow {
     minimumHeight: 520
     visible: true
     title: qsTr("oma-qdl — Downloads")
-    color: "#0e0e10"
+    color: theme.background
 
     Material.theme: Material.Dark
     Material.accent: theme.accent
+    Material.primary: theme.accent
+    Material.foreground: theme.foreground
+    Material.background: theme.panel
     Material.roundedScale: theme.radius
+
+    readonly property color accentColor: theme.accent
+    readonly property color foregroundColor: theme.foreground
+    readonly property color mutedColor: theme.muted
+    readonly property color panelColor: theme.panel
+    readonly property color backgroundColor: theme.background
+    readonly property color deepColor: theme.darkerBackground
+    readonly property color successColor: theme.green
+    readonly property color dangerColor: theme.red
+    readonly property color warningColor: theme.yellow
+    readonly property color infoColor: theme.blue
+    readonly property real textScale: theme.textSize / 14
+
+    // Scale every explicit size from the original 14px baseline so the text
+    // setting affects labels, dense rows, fields, and dialogs consistently.
+    font.pixelSize: fs(14)
 
     property bool helpVisible: false
     property bool mediaDialogVisible: false
@@ -33,6 +52,15 @@ ApplicationWindow {
     property var shownQueue: []
     property var shownHistory: []
     property var shownCompleted: []
+
+    // Single-key shortcuts must never steal characters while the user is
+    // typing a URL, a folder, a speed, or a filter.
+    function typing() {
+        return urlField.activeFocus || searchField.activeFocus || limitField.activeFocus
+                || mediaUrlField.activeFocus || dirField.activeFocus
+    }
+
+    function fs(size) { return Math.max(9, Math.round(size * textScale)) }
 
     function keyActive(item) { return String(item.id || "") }
     function keyQueue(item) { return String(item.kind || "") + "|" + String(item.job || item.detail || "") }
@@ -154,7 +182,7 @@ ApplicationWindow {
         for (var i = 0; i < needle.length; ++i) {
             var found = haystack.indexOf(needle.charAt(i), position)
             if (found === -1)
-                return -1
+                return -Infinity
             score += found === previous + 1 ? 5 : 1
             if (found === 0 || " /-_|[".indexOf(haystack.charAt(found - 1)) !== -1)
                 score += 3
@@ -169,7 +197,9 @@ ApplicationWindow {
         var result = []
         for (var i = 0; i < list.length; ++i) {
             var score = fuzzyScore(textFn(list[i]), query)
-            if (score >= 0)
+            // A poor subsequence match can score below zero; only an
+            // impossible match is not finite.
+            if (isFinite(score))
                 result.push({ item: list[i], score: score, index: i })
         }
         result.sort(function (a, b) { return b.score - a.score || a.index - b.index })
@@ -358,6 +388,9 @@ ApplicationWindow {
         audioCombo.currentIndex = -1
         win.helpVisible = false
         mediaDialogVisible = true
+        // The dialog is keyboard-first too: land in the URL field so the user
+        // can paste or type immediately without reaching for the mouse.
+        Qt.callLater(function () { mediaUrlField.forceActiveFocus() })
     }
 
     function applyFormats(all) {
@@ -368,6 +401,10 @@ ApplicationWindow {
         }
         videoFormats = videos
         audioFormats = audios
+        // Keep the pickers on "Best available". Otherwise the first row would
+        // be chosen implicitly, which is not necessarily yt-dlp's best format.
+        videoCombo.currentIndex = -1
+        audioCombo.currentIndex = -1
     }
 
     function fetchMediaFormats() {
@@ -438,9 +475,10 @@ ApplicationWindow {
     Component.onCompleted: win.syncAfterRefresh()
 
     Shortcut {
+        objectName: "helpShortcut"
         sequence: "?"
         context: Qt.ApplicationShortcut
-        enabled: !mediaDialogVisible
+        enabled: !mediaDialogVisible && !win.typing()
         onActivated: win.helpVisible = !win.helpVisible
     }
     Shortcut {
@@ -449,20 +487,23 @@ ApplicationWindow {
         onActivated: win.openMediaDialog()
     }
     Shortcut {
+        objectName: "escapeShortcut"
         sequence: "Escape"
         context: Qt.ApplicationShortcut
-        enabled: win.helpVisible
-        onActivated: win.helpVisible = false
+        enabled: win.helpVisible || win.mediaDialogVisible
+        onActivated: {
+            if (win.mediaDialogVisible)
+                win.mediaDialogVisible = false
+            else
+                win.helpVisible = false
+        }
     }
     Shortcut {
+        objectName: "quitShortcut"
         sequence: "Q"
         context: Qt.ApplicationShortcut
+        enabled: !win.typing()
         onActivated: Qt.quit()
-    }
-    Shortcut {
-        sequence: "Ctrl+R"
-        context: Qt.ApplicationShortcut
-        onActivated: backend.refresh()
     }
     Shortcut {
         sequence: "Ctrl+L"
@@ -470,15 +511,16 @@ ApplicationWindow {
         onActivated: urlField.forceActiveFocus()
     }
     Shortcut {
+        objectName: "filterShortcut"
         sequence: "/"
         context: Qt.ApplicationShortcut
-        enabled: !mediaDialogVisible && !win.helpVisible
+        enabled: !mediaDialogVisible && !win.helpVisible && !win.typing()
         onActivated: searchField.forceActiveFocus()
     }
     Shortcut {
         sequence: "Space"
         context: Qt.ApplicationShortcut
-        enabled: !urlField.activeFocus && !searchField.activeFocus && !win.helpVisible && !mediaDialogVisible
+        enabled: !win.helpVisible && !mediaDialogVisible && !win.typing()
         onActivated: win.submitUrl()
     }
     Shortcut {
@@ -519,6 +561,55 @@ ApplicationWindow {
             anchors.fill: parent
             anchors.margins: 16
             spacing: 10
+            // Overlays are modal: Tab and clicks must not reach the window
+            // underneath while one of them is open.
+            enabled: !win.mediaDialogVisible && !win.helpVisible
+
+            // Ledger-style app header: small accent mark, wordmark, live counts.
+            RowLayout {
+                Layout.fillWidth: true
+                implicitHeight: 36
+                spacing: 12
+
+                Rectangle {
+                    width: 12
+                    height: 12
+                    radius: Math.min(3, theme.radius)
+                    color: win.accentColor
+                }
+                Label {
+                    text: "QDL"
+                    color: win.foregroundColor
+                    font.pixelSize: fs(19)
+                    font.bold: true
+                    font.letterSpacing: 3
+                }
+                Label {
+                    text: qsTr("%n active", "", backend.active.length)
+                    color: win.accentColor
+                    font.pixelSize: fs(12)
+                    font.bold: true
+                }
+                Label {
+                    text: qsTr("%n waiting", "", backend.queue.length)
+                    color: win.mutedColor
+                    font.pixelSize: fs(12)
+                }
+                Item { Layout.fillWidth: true }
+                Label {
+                    text: backend.status
+                    color: win.mutedColor
+                    font.pixelSize: fs(11)
+                    elide: Text.ElideRight
+                    Layout.maximumWidth: 260
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: Qt.rgba(win.foregroundColor.r, win.foregroundColor.g,
+                               win.foregroundColor.b, 0.08)
+            }
 
             RowLayout {
                 Layout.fillWidth: true
@@ -528,7 +619,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     implicitHeight: urlField.implicitHeight
 
-                    TextField {
+                    QdlField {
                         id: urlField
                         objectName: "urlField"
                         anchors.fill: parent
@@ -538,7 +629,7 @@ ApplicationWindow {
                         onAccepted: win.submitUrl()
                         Material.roundedScale: Math.min(4, theme.radius)
                     }
-                    Button {
+                    QdlQuietButton {
                         id: pasteButton
                         objectName: "pasteButton"
                         anchors.right: parent.right
@@ -547,7 +638,7 @@ ApplicationWindow {
                         text: qsTr("Paste")
                         flat: true
                         padding: 6
-                        font.pixelSize: 11
+                        font.pixelSize: fs(11)
                         onClicked: {
                             urlField.forceActiveFocus()
                             urlField.cursorPosition = urlField.length
@@ -556,13 +647,13 @@ ApplicationWindow {
                         Material.roundedScale: Math.min(4, theme.radius)
                     }
                 }
-                Button {
+                QdlPrimaryButton {
                     objectName: "addButton"
                     text: qsTr("Add")
                     onClicked: win.submitUrl()
                     Material.roundedScale: Math.min(4, theme.radius)
                 }
-                Button {
+                QdlQuietButton {
                     objectName: "mediaButton"
                     text: qsTr("Media")
                     onClicked: win.openMediaDialog()
@@ -574,7 +665,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 spacing: 8
 
-                TextField {
+                QdlField {
                     id: searchField
                     objectName: "searchField"
                     Layout.fillWidth: true
@@ -584,13 +675,13 @@ ApplicationWindow {
                     Keys.onEscapePressed: text = ""
                     Material.roundedScale: Math.min(4, theme.radius)
                 }
-                Button {
+                QdlQuietButton {
                     objectName: "selectAllButton"
                     text: qsTr("Select all")
                     onClicked: win.selectAll()
                     Material.roundedScale: Math.min(4, theme.radius)
                 }
-                Button {
+                QdlQuietButton {
                     objectName: "clearSelectionButton"
                     text: qsTr("Clear selection")
                     onClicked: win.clearSelection()
@@ -603,12 +694,13 @@ ApplicationWindow {
                 id: tabs
                 objectName: "tabs"
                 Layout.fillWidth: true
-                Material.roundedScale: Math.min(4, theme.radius)
+                implicitHeight: 44
+                background: Rectangle { color: "transparent" }
 
-                TabButton { text: qsTr("%n active", "", backend.active.length) }
-                TabButton { text: qsTr("%n waiting", "", backend.queue.length) }
-                TabButton { text: qsTr("History (%1)").arg(backend.history.length) }
-                TabButton { text: qsTr("Completed (%1)").arg(backend.completed.length) }
+                QdlTabButton { text: qsTr("%n active", "", backend.active.length) }
+                QdlTabButton { text: qsTr("%n waiting", "", backend.queue.length) }
+                QdlTabButton { text: qsTr("History (%1)").arg(backend.history.length) }
+                QdlTabButton { text: qsTr("Completed (%1)").arg(backend.completed.length) }
             }
 
             StackLayout {
@@ -625,22 +717,23 @@ ApplicationWindow {
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 8
-                            Button {
+                            QdlQuietButton {
                                 objectName: "activePauseSelected"
                                 text: qsTr("Pause selected")
                                 enabled: win.selectedActiveIds().length > 0
                                 onClicked: backend.pauseMany(win.selectedActiveIds())
                                 Material.roundedScale: Math.min(4, theme.radius)
                             }
-                            Button {
+                            QdlQuietButton {
                                 objectName: "activeResumeSelected"
                                 text: qsTr("Resume selected")
                                 enabled: win.selectedActiveIds().length > 0
                                 onClicked: backend.resumeMany(win.selectedActiveIds())
                                 Material.roundedScale: Math.min(4, theme.radius)
                             }
-                            Button {
+                            QdlQuietButton {
                                 objectName: "activeCancelSelected"
+                                danger: true
                                 text: qsTr("Cancel selected")
                                 enabled: win.selectedActiveIds().length > 0
                                 onClicked: backend.cancelMany(win.selectedActiveIds())
@@ -649,7 +742,7 @@ ApplicationWindow {
                             Item { Layout.fillWidth: true }
                             Label {
                                 text: qsTr("%1 selected").arg(win.selectedActiveIds().length)
-                                color: "#888"
+                                color: win.mutedColor
                             }
                         }
 
@@ -670,14 +763,30 @@ ApplicationWindow {
 
                                 Rectangle {
                                     anchors.fill: parent
-                                    color: parent.selected ? "#242430" : "#18181b"
+                                    color: parent.selected ? Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.13)
+                                    : activeRowMouse.containsMouse ? Qt.rgba(win.foregroundColor.r,
+                                                                       win.foregroundColor.g,
+                                                                       win.foregroundColor.b, 0.04)
+                                    : Qt.rgba(1, 1, 1, 0.02)
                                     radius: Math.min(6, theme.radius)
                                     border.width: parent.selected ? 1 : 0
-                                    border.color: theme.accent
+                                    border.color: win.accentColor
+
+                                    Rectangle {
+                                        x: 8
+                                        y: 8
+                                        width: 3
+                                        height: parent.height - 16
+                                        radius: Math.min(2, theme.radius)
+                                        color: win.accentColor
+                                        visible: parent.parent.selected
+                                    }
                                 }
 
                                 MouseArea {
+                                    id: activeRowMouse
                                     anchors.fill: parent
+                                    hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: win.toggle("selectedActive", win.keyActive(modelData))
                                 }
@@ -713,13 +822,13 @@ ApplicationWindow {
                                         Label {
                                             text: modelData.kind === "yt" ? "yt-dlp" : "aria2"
                                             color: theme.accent
-                                            font.pixelSize: 11
+                                            font.pixelSize: fs(11)
                                         }
                                         Label {
                                             objectName: "activeProgressLabel"
                                             text: Math.round(Number(modelData.progress || 0)) + "%"
-                                            font.pixelSize: 11
-                                            color: "#aaa"
+                                            font.pixelSize: fs(11)
+                                            color: win.mutedColor
                                         }
                                     }
 
@@ -740,22 +849,23 @@ ApplicationWindow {
                                             text: win.taskState(modelData) + " · " + win.taskDetail(modelData)
                                             elide: Text.ElideRight
                                             color: modelData.error ? "#ff8888" : "#aaa"
-                                            font.pixelSize: 11
+                                            font.pixelSize: fs(11)
                                         }
-                                        Button {
+                                        QdlQuietButton {
                                             objectName: "activePauseDirect"
                                             text: qsTr("Pause")
                                             onClicked: backend.pause(modelData.id)
                                             Material.roundedScale: Math.min(4, theme.radius)
                                         }
-                                        Button {
+                                        QdlQuietButton {
                                             objectName: "activeResumeDirect"
                                             text: qsTr("Resume")
                                             onClicked: backend.resume(modelData.id)
                                             Material.roundedScale: Math.min(4, theme.radius)
                                         }
-                                        Button {
+                                        QdlQuietButton {
                                             objectName: "activeCancelDirect"
+                                            danger: true
                                             text: qsTr("Cancel")
                                             onClicked: backend.cancel(modelData.id)
                                             Material.roundedScale: Math.min(4, theme.radius)
@@ -768,7 +878,7 @@ ApplicationWindow {
                                 anchors.centerIn: parent
                                 visible: activeList.count === 0
                                 text: qsTr("No active downloads")
-                                color: "#888"
+                                color: win.mutedColor
                             }
                         }
                     }
@@ -783,7 +893,7 @@ ApplicationWindow {
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 8
-                            Button {
+                            QdlQuietButton {
                                 objectName: "queueRetrySelected"
                                 text: qsTr("Retry selected")
                                 enabled: win.selectedQueueParts().kinds.length > 0
@@ -793,8 +903,9 @@ ApplicationWindow {
                                 }
                                 Material.roundedScale: Math.min(4, theme.radius)
                             }
-                            Button {
+                            QdlQuietButton {
                                 objectName: "queueClearSelected"
+                                danger: true
                                 text: qsTr("Clear selected")
                                 enabled: win.selectedQueueParts().kinds.length > 0
                                 onClicked: {
@@ -806,7 +917,7 @@ ApplicationWindow {
                             Item { Layout.fillWidth: true }
                             Label {
                                 text: qsTr("%1 selected").arg(win.selectedQueueParts().kinds.length)
-                                color: "#888"
+                                color: win.mutedColor
                             }
                         }
 
@@ -827,14 +938,30 @@ ApplicationWindow {
 
                                 Rectangle {
                                     anchors.fill: parent
-                                    color: parent.selected ? "#242430" : "#18181b"
+                                    color: parent.selected ? Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.13)
+                                    : queueRowMouse.containsMouse ? Qt.rgba(win.foregroundColor.r,
+                                                                       win.foregroundColor.g,
+                                                                       win.foregroundColor.b, 0.04)
+                                    : Qt.rgba(1, 1, 1, 0.02)
                                     radius: Math.min(6, theme.radius)
                                     border.width: parent.selected ? 1 : 0
-                                    border.color: theme.accent
+                                    border.color: win.accentColor
+
+                                    Rectangle {
+                                        x: 8
+                                        y: 8
+                                        width: 3
+                                        height: parent.height - 16
+                                        radius: Math.min(2, theme.radius)
+                                        color: win.accentColor
+                                        visible: parent.parent.selected
+                                    }
                                 }
 
                                 MouseArea {
+                                    id: queueRowMouse
                                     anchors.fill: parent
+                                    hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: win.toggle("selectedQueue", win.keyQueue(modelData))
                                 }
@@ -872,18 +999,19 @@ ApplicationWindow {
                                             Layout.fillWidth: true
                                             text: win.queueDetail(modelData)
                                             elide: Text.ElideRight
-                                            color: "#888"
-                                            font.pixelSize: 11
+                                            color: win.mutedColor
+                                            font.pixelSize: fs(11)
                                         }
                                     }
-                                    Button {
+                                    QdlQuietButton {
                                         objectName: "queueRetryDirect"
                                         text: qsTr("Retry")
                                         onClicked: backend.retry(modelData.kind, win.queueValue(modelData))
                                         Material.roundedScale: Math.min(4, theme.radius)
                                     }
-                                    Button {
+                                    QdlQuietButton {
                                         objectName: "queueClearDirect"
+                                        danger: true
                                         text: qsTr("Clear")
                                         onClicked: backend.clearItem(modelData.kind, win.queueValue(modelData))
                                         Material.roundedScale: Math.min(4, theme.radius)
@@ -895,7 +1023,7 @@ ApplicationWindow {
                                 anchors.centerIn: parent
                                 visible: queueList.count === 0
                                 text: qsTr("Nothing waiting")
-                                color: "#888"
+                                color: win.mutedColor
                             }
                         }
                     }
@@ -909,15 +1037,17 @@ ApplicationWindow {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            Button {
+                            QdlQuietButton {
                                 objectName: "historyClearSelected"
+                                danger: true
                                 text: qsTr("Clear selected")
                                 enabled: win.selectedTexts(backend.history, win.selectedHistory).length > 0
                                 onClicked: backend.clearHistory(win.selectedTexts(backend.history, win.selectedHistory))
                                 Material.roundedScale: Math.min(4, theme.radius)
                             }
-                            Button {
+                            QdlQuietButton {
                                 objectName: "historyClearAll"
+                                danger: true
                                 text: qsTr("Clear all")
                                 enabled: backend.history.length > 0
                                 onClicked: backend.clearHistory(win.allTexts(backend.history))
@@ -926,7 +1056,7 @@ ApplicationWindow {
                             Item { Layout.fillWidth: true }
                             Label {
                                 text: qsTr("%1 selected").arg(win.selectedTexts(backend.history, win.selectedHistory).length)
-                                color: "#888"
+                                color: win.mutedColor
                             }
                         }
 
@@ -947,14 +1077,30 @@ ApplicationWindow {
 
                                 Rectangle {
                                     anchors.fill: parent
-                                    color: parent.selected ? "#242430" : "#18181b"
+                                    color: parent.selected ? Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.13)
+                                    : historyRowMouse.containsMouse ? Qt.rgba(win.foregroundColor.r,
+                                                                       win.foregroundColor.g,
+                                                                       win.foregroundColor.b, 0.04)
+                                    : Qt.rgba(1, 1, 1, 0.02)
                                     radius: Math.min(4, theme.radius)
                                     border.width: parent.selected ? 1 : 0
-                                    border.color: theme.accent
+                                    border.color: win.accentColor
+
+                                    Rectangle {
+                                        x: 8
+                                        y: 8
+                                        width: 3
+                                        height: parent.height - 16
+                                        radius: Math.min(2, theme.radius)
+                                        color: win.accentColor
+                                        visible: parent.parent.selected
+                                    }
                                 }
 
                                 MouseArea {
+                                    id: historyRowMouse
                                     anchors.fill: parent
+                                    hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: win.toggle("selectedHistory", win.keyText(modelData))
                                 }
@@ -977,28 +1123,29 @@ ApplicationWindow {
                                         text: modelData.text || ""
                                         color: win.isSelected("selectedHistory", win.keyText(modelData)) ? "#fff" : "#bbb"
                                         font.family: "monospace"
-                                        font.pixelSize: 12
+                                        font.pixelSize: fs(12)
                                     }
-                                    Button {
+                                    QdlQuietButton {
                                         objectName: "historyOpenDirect"
                                         text: qsTr("Open")
                                         flat: true
                                         padding: 6
-                                        font.pixelSize: 11
+                                        font.pixelSize: fs(11)
                                         onClicked: backend.openHistory(modelData)
                                         Material.roundedScale: Math.min(4, theme.radius)
                                     }
-                                    Button {
+                                    QdlQuietButton {
                                         objectName: "historyCopyDirect"
                                         text: qsTr("Copy")
                                         flat: true
                                         padding: 6
-                                        font.pixelSize: 11
+                                        font.pixelSize: fs(11)
                                         onClicked: backend.copyHistory(modelData)
                                         Material.roundedScale: Math.min(4, theme.radius)
                                     }
-                                    Button {
+                                    QdlQuietButton {
                                         objectName: "historyClearDirect"
+                                        danger: true
                                         text: qsTr("Clear")
                                         onClicked: backend.clearHistory([win.keyText(modelData)])
                                         Material.roundedScale: Math.min(4, theme.radius)
@@ -1010,7 +1157,7 @@ ApplicationWindow {
                                 anchors.centerIn: parent
                                 visible: historyList.count === 0
                                 text: qsTr("No history yet")
-                                color: "#888"
+                                color: win.mutedColor
                             }
                         }
                     }
@@ -1024,15 +1171,17 @@ ApplicationWindow {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            Button {
+                            QdlQuietButton {
                                 objectName: "completedClearSelected"
+                                danger: true
                                 text: qsTr("Clear selected")
                                 enabled: win.selectedTexts(backend.completed, win.selectedCompleted).length > 0
                                 onClicked: backend.clearCompleted(win.selectedTexts(backend.completed, win.selectedCompleted))
                                 Material.roundedScale: Math.min(4, theme.radius)
                             }
-                            Button {
+                            QdlQuietButton {
                                 objectName: "completedClearAll"
+                                danger: true
                                 text: qsTr("Clear all")
                                 enabled: backend.completed.length > 0
                                 onClicked: backend.clearCompleted(win.allTexts(backend.completed))
@@ -1041,7 +1190,7 @@ ApplicationWindow {
                             Item { Layout.fillWidth: true }
                             Label {
                                 text: qsTr("%1 selected").arg(win.selectedTexts(backend.completed, win.selectedCompleted).length)
-                                color: "#888"
+                                color: win.mutedColor
                             }
                         }
 
@@ -1062,14 +1211,30 @@ ApplicationWindow {
 
                                 Rectangle {
                                     anchors.fill: parent
-                                    color: parent.selected ? "#242430" : "#18181b"
+                                    color: parent.selected ? Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.13)
+                                    : completedRowMouse.containsMouse ? Qt.rgba(win.foregroundColor.r,
+                                                                       win.foregroundColor.g,
+                                                                       win.foregroundColor.b, 0.04)
+                                    : Qt.rgba(1, 1, 1, 0.02)
                                     radius: Math.min(4, theme.radius)
                                     border.width: parent.selected ? 1 : 0
-                                    border.color: theme.accent
+                                    border.color: win.accentColor
+
+                                    Rectangle {
+                                        x: 8
+                                        y: 8
+                                        width: 3
+                                        height: parent.height - 16
+                                        radius: Math.min(2, theme.radius)
+                                        color: win.accentColor
+                                        visible: parent.parent.selected
+                                    }
                                 }
 
                                 MouseArea {
+                                    id: completedRowMouse
                                     anchors.fill: parent
+                                    hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: win.toggle("selectedCompleted", win.keyText(modelData))
                                 }
@@ -1095,7 +1260,7 @@ ApplicationWindow {
                                             text: win.logName(modelData.text)
                                             color: win.isSelected("selectedCompleted", win.keyText(modelData)) ? "#fff" : "#bbb"
                                             font.family: "monospace"
-                                            font.pixelSize: 12
+                                            font.pixelSize: fs(12)
                                             font.bold: true
                                         }
                                         Label {
@@ -1104,40 +1269,41 @@ ApplicationWindow {
                                             objectName: "completedTimeLabel"
                                             text: win.logTime(modelData.text)
                                             visible: text !== ""
-                                            color: "#777"
+                                            color: win.mutedColor
                                             font.family: "monospace"
-                                            font.pixelSize: 10
+                                            font.pixelSize: fs(10)
                                         }
                                     }
-                                    Button {
+                                    QdlQuietButton {
                                         objectName: "completedOpenDirect"
                                         text: qsTr("Open")
                                         flat: true
                                         padding: 6
-                                        font.pixelSize: 11
+                                        font.pixelSize: fs(11)
                                         onClicked: backend.openCompleted(modelData)
                                         Material.roundedScale: Math.min(4, theme.radius)
                                     }
-                                    Button {
+                                    QdlQuietButton {
                                         objectName: "completedRevealDirect"
                                         text: qsTr("Show")
                                         flat: true
                                         padding: 6
-                                        font.pixelSize: 11
+                                        font.pixelSize: fs(11)
                                         onClicked: backend.revealCompleted(modelData)
                                         Material.roundedScale: Math.min(4, theme.radius)
                                     }
-                                    Button {
+                                    QdlQuietButton {
                                         objectName: "completedCopyDirect"
                                         text: qsTr("Copy")
                                         flat: true
                                         padding: 6
-                                        font.pixelSize: 11
+                                        font.pixelSize: fs(11)
                                         onClicked: backend.copyCompleted(modelData)
                                         Material.roundedScale: Math.min(4, theme.radius)
                                     }
-                                    Button {
+                                    QdlQuietButton {
                                         objectName: "completedClearDirect"
+                                        danger: true
                                         text: qsTr("Clear")
                                         onClicked: backend.clearCompleted([win.keyText(modelData)])
                                         Material.roundedScale: Math.min(4, theme.radius)
@@ -1149,110 +1315,217 @@ ApplicationWindow {
                                 anchors.centerIn: parent
                                 visible: completedList.count === 0
                                 text: qsTr("No completed downloads")
-                                color: "#888"
+                                color: win.mutedColor
                             }
                         }
                     }
                 }
             }
 
-            RowLayout {
+            // The bottom bar is split by purpose: status and display settings
+            // on top, speed controls below. All speed controls stay left-aligned
+            // so the custom field and presets read as one compact row.
+            Rectangle {
                 objectName: "bottomBar"
                 Layout.fillWidth: true
-                spacing: 8
+                implicitHeight: 78
+                radius: Math.min(6, theme.radius)
+                color: win.deepColor
+                border.width: 1
+                border.color: Qt.rgba(win.foregroundColor.r, win.foregroundColor.g,
+                                      win.foregroundColor.b, 0.08)
 
-                Label { text: qsTr("Speed limit") }
-                TextField {
-                    id: limitField
-                    objectName: "limitField"
-                    implicitWidth: 90
-                    // Assign once instead of binding so live refreshes cannot
-                    // replace the value while it is being edited.
-                    Component.onCompleted: text = win.limitText(backend.speedLimit)
-                    placeholderText: "2M"
-                    selectByMouse: true
-                    onAccepted: backend.setSpeedLimit(text)
-                    Material.roundedScale: Math.min(4, theme.radius)
-                }
-                Button {
-                    objectName: "applyLimitButton"
-                    text: qsTr("Apply")
-                    onClicked: backend.setSpeedLimit(limitField.text)
-                    Material.roundedScale: Math.min(4, theme.radius)
-                }
-                Button {
-                    objectName: "presetLimitUnlimited"
-                    text: "∞"
-                    flat: true
-                    padding: 6
-                    font.pixelSize: 11
-                    onClicked: backend.setSpeedLimit("0")
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Unlimited")
-                    Material.roundedScale: Math.min(4, theme.radius)
-                }
-                Button {
-                    objectName: "presetLimit1M"
-                    text: "1M"
-                    flat: true
-                    padding: 6
-                    font.pixelSize: 11
-                    onClicked: backend.setSpeedLimit("1M")
-                    Material.roundedScale: Math.min(4, theme.radius)
-                }
-                Button {
-                    objectName: "presetLimit2M"
-                    text: "2M"
-                    flat: true
-                    padding: 6
-                    font.pixelSize: 11
-                    onClicked: backend.setSpeedLimit("2M")
-                    Material.roundedScale: Math.min(4, theme.radius)
-                }
-                Button {
-                    objectName: "presetLimit5M"
-                    text: "5M"
-                    flat: true
-                    padding: 6
-                    font.pixelSize: 11
-                    onClicked: backend.setSpeedLimit("5M")
-                    Material.roundedScale: Math.min(4, theme.radius)
-                }
-                Button {
-                    objectName: "refreshButton"
-                    text: qsTr("Refresh")
-                    onClicked: backend.refresh()
-                    Material.roundedScale: Math.min(4, theme.radius)
-                }
-                BusyIndicator { running: backend.busy; visible: backend.busy }
-                Label {
-                    objectName: "statusLabel"
-                    Layout.fillWidth: true
-                    text: win.completionMessage
-                          ? qsTr("Completed: %1").arg(win.logName(win.completionMessage))
-                          : backend.status
-                    elide: Text.ElideRight
-                    color: win.completionMessage ? "#7ee787" : theme.accent
-                }
-                CheckBox {
-                    id: themeFollowCheck
-                    objectName: "themeFollowCheck"
-                    text: qsTr("Follow Omarchy")
-                    checked: theme.followOmarchy
-                    onClicked: theme.followOmarchy = !theme.followOmarchy
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Use Omarchy's accent and rounding instead of the default theme")
-                    Material.roundedScale: Math.min(4, theme.radius)
-                }
-                Button {
-                    objectName: "helpButton"
-                    text: "?"
-                    flat: true
-                    padding: 6
-                    onClicked: win.helpVisible = !win.helpVisible
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Keyboard shortcuts (?)")
-                    Material.roundedScale: Math.min(4, theme.radius)
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    spacing: 4
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Rectangle {
+                            width: 7
+                            height: 7
+                            radius: 3
+                            color: statusLabel.color
+                        }
+                        Label {
+                            id: statusLabel
+                            objectName: "statusLabel"
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            Layout.preferredWidth: 0
+                            text: win.completionMessage
+                                  ? qsTr("Completed: %1").arg(win.logName(win.completionMessage))
+                                  : backend.status
+                            elide: Text.ElideRight
+                            color: win.completionMessage ? win.successColor
+                                   : backend.busy ? win.accentColor : win.mutedColor
+                            font.pixelSize: fs(12)
+                        }
+                        BusyIndicator {
+                            running: backend.busy
+                            visible: backend.busy
+                            implicitWidth: 22
+                            implicitHeight: 22
+                        }
+                        QdlQuietButton {
+                            objectName: "textSizeDown"
+                            implicitHeight: 30
+                            labelSize: 12
+                            leftPadding: 8
+                            rightPadding: 8
+                            text: "A-"
+                            enabled: theme.textSize > 12
+                            onClicked: theme.textSize = Math.max(12, theme.textSize - 2)
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Smaller text")
+                        }
+                        Label {
+                            objectName: "textSizeLabel"
+                            text: qsTr("Text %1").arg(theme.textSize)
+                            color: win.mutedColor
+                            font.pixelSize: fs(11)
+                        }
+                        QdlQuietButton {
+                            objectName: "textSizeUp"
+                            implicitHeight: 30
+                            labelSize: 12
+                            leftPadding: 8
+                            rightPadding: 8
+                            text: "A+"
+                            enabled: theme.textSize < 18
+                            onClicked: theme.textSize = Math.min(18, theme.textSize + 2)
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Larger text")
+                        }
+                        CheckBox {
+                            id: themeFollowCheck
+                            objectName: "themeFollowCheck"
+                            implicitHeight: 30
+                            font.pixelSize: fs(12)
+                            text: qsTr("Follow Omarchy")
+                            checked: theme.followOmarchy
+                            onClicked: theme.followOmarchy = !theme.followOmarchy
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Use Omarchy's accent and rounding instead of the default theme")
+                        }
+                        QdlQuietButton {
+                            objectName: "helpButton"
+                            implicitHeight: 30
+                            labelSize: 14
+                            leftPadding: 10
+                            rightPadding: 10
+                            text: "?"
+                            onClicked: win.helpVisible = !win.helpVisible
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Keyboard shortcuts (?)")
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Label {
+                            text: qsTr("Speed limit")
+                            color: win.mutedColor
+                            font.pixelSize: fs(12)
+                        }
+                        QdlField {
+                            id: limitField
+                            objectName: "limitField"
+                            implicitWidth: 84
+                            implicitHeight: 32
+                            font.pixelSize: fs(13)
+                            // Assign once instead of binding so live refreshes
+                            // cannot replace the value while it is being edited.
+                            Component.onCompleted: text = win.limitText(backend.speedLimit)
+                            placeholderText: "2M"
+                            selectByMouse: true
+                            onAccepted: {
+                                if (text.trim().length > 0)
+                                    backend.setSpeedLimit(text)
+                            }
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Speed limit for new downloads (e.g. 2M; 0 is unlimited)")
+                        }
+                        QdlQuietButton {
+                            objectName: "applyLimitButton"
+                            implicitHeight: 30
+                            labelSize: 12
+                            text: qsTr("Apply")
+                            enabled: limitField.text.trim().length > 0
+                            onClicked: backend.setSpeedLimit(limitField.text)
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Apply speed limit (Enter)")
+                        }
+                        Item {
+                            Layout.leftMargin: 4
+                            Layout.preferredWidth: presetRow.implicitWidth + 8
+                            Layout.preferredHeight: 30
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: Math.min(4, theme.radius)
+                                color: "transparent"
+                                border.width: 1
+                                border.color: Qt.rgba(win.foregroundColor.r,
+                                                      win.foregroundColor.g,
+                                                      win.foregroundColor.b, 0.18)
+                            }
+                            RowLayout {
+                                id: presetRow
+                                anchors.centerIn: parent
+                                spacing: 0
+
+                                QdlQuietButton {
+                                    objectName: "presetLimitUnlimited"
+                                    implicitHeight: 28
+                                    labelSize: 11
+                                    leftPadding: 10
+                                    rightPadding: 10
+                                    activeChoice: backend.speedLimit === "0"
+                                    text: "∞"
+                                    onClicked: backend.setSpeedLimit("0")
+                                    ToolTip.visible: hovered
+                                    ToolTip.text: qsTr("Unlimited")
+                                }
+                                QdlQuietButton {
+                                    objectName: "presetLimit1M"
+                                    implicitHeight: 28
+                                    labelSize: 11
+                                    leftPadding: 10
+                                    rightPadding: 10
+                                    activeChoice: backend.speedLimit === "1M"
+                                    text: "1M"
+                                    onClicked: backend.setSpeedLimit("1M")
+                                }
+                                QdlQuietButton {
+                                    objectName: "presetLimit2M"
+                                    implicitHeight: 28
+                                    labelSize: 11
+                                    leftPadding: 10
+                                    rightPadding: 10
+                                    activeChoice: backend.speedLimit === "2M"
+                                    text: "2M"
+                                    onClicked: backend.setSpeedLimit("2M")
+                                }
+                                QdlQuietButton {
+                                    objectName: "presetLimit5M"
+                                    implicitHeight: 28
+                                    labelSize: 11
+                                    leftPadding: 10
+                                    rightPadding: 10
+                                    activeChoice: backend.speedLimit === "5M"
+                                    text: "5M"
+                                    onClicked: backend.setSpeedLimit("5M")
+                                }
+                            }
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
                 }
             }
         }
@@ -1260,7 +1533,7 @@ ApplicationWindow {
         Rectangle {
             anchors.fill: parent
             visible: mediaDialogVisible
-            color: "#cc000000"
+            color: Qt.rgba(0, 0, 0, 0.55)
             MouseArea {
                 anchors.fill: parent
                 onClicked: mediaDialogVisible = false
@@ -1268,10 +1541,15 @@ ApplicationWindow {
             Rectangle {
                 anchors.centerIn: parent
                 width: Math.min(640, parent.width - 48)
-                height: Math.min(540, parent.height - 48)
-                color: "#18181b"
+                // Tall enough for every option at the default window size; on
+                // shorter windows the options above scroll instead of hiding
+                // the action buttons.
+                height: Math.min(620, parent.height - 48)
+                color: win.panelColor
                 radius: Math.min(8, theme.radius)
-                border.color: theme.accent
+                border.width: 1
+                border.color: Qt.rgba(win.foregroundColor.r, win.foregroundColor.g,
+                                      win.foregroundColor.b, 0.12)
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -1280,97 +1558,135 @@ ApplicationWindow {
 
                     Label {
                         text: qsTr("Add media")
-                        font.pixelSize: 20
-                        color: theme.accent
+                        font.pixelSize: fs(20)
+                        font.bold: true
+                        color: win.accentColor
                     }
-                    TextField {
-                        id: mediaUrlField
-                        objectName: "mediaUrlField"
+                    // The options are taller than the dialog on a short window,
+                    // so scroll them while keeping Cancel and Start in reach.
+                    Flickable {
+                        id: mediaScroll
                         Layout.fillWidth: true
-                        placeholderText: qsTr("Media URL")
-                        selectByMouse: true
-                        Material.roundedScale: Math.min(4, theme.radius)
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        CheckBox {
-                            id: playlistBox
-                            text: qsTr("Playlist")
-                            Material.roundedScale: Math.min(4, theme.radius)
+                        Layout.fillHeight: true
+                        contentWidth: width
+                        contentHeight: mediaOptions.height
+                        clip: true
+                        ScrollBar.vertical: ScrollBar {
+                            policy: mediaScroll.contentHeight > mediaScroll.height
+                                    ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
                         }
-                        Button {
-                            objectName: "fetchFormatsButton"
-                            text: qsTr("Fetch formats")
-                            onClicked: win.fetchMediaFormats()
-                            Material.roundedScale: Math.min(4, theme.radius)
+
+                        ColumnLayout {
+                            id: mediaOptions
+                            width: mediaScroll.width
+                            height: implicitHeight
+                            spacing: 8
+
+                            // The floating label of the first field sits above
+                            // its top border; leave it inside the clip area.
+                            Item { Layout.fillWidth: true; implicitHeight: 8 }
+
+                            QdlField {
+                                id: mediaUrlField
+                                objectName: "mediaUrlField"
+                                Layout.fillWidth: true
+                                placeholderText: qsTr("Media URL")
+                                selectByMouse: true
+                                Material.roundedScale: Math.min(4, theme.radius)
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                CheckBox {
+                                    id: playlistBox
+                                    text: qsTr("Playlist")
+                                    // Formats fetched for one video do not
+                                    // describe a playlist, so do not keep
+                                    // silently using them.
+                                    onCheckedChanged: {
+                                        if (!formatsBusy) {
+                                            videoFormats = []
+                                            audioFormats = []
+                                        }
+                                    }
+                                    Material.roundedScale: Math.min(4, theme.radius)
+                                }
+                                QdlQuietButton {
+                                    objectName: "fetchFormatsButton"
+                                    text: qsTr("Fetch formats")
+                                    onClicked: win.fetchMediaFormats()
+                                    Material.roundedScale: Math.min(4, theme.radius)
+                                }
+                                BusyIndicator {
+                                    running: win.formatsBusy
+                                    visible: win.formatsBusy
+                                }
+                                Item { Layout.fillWidth: true }
+                            }
+                            Label { text: qsTr("Video format") }
+                            QdlCombo {
+                                id: videoCombo
+                                objectName: "videoCombo"
+                                Layout.fillWidth: true
+                                model: videoFormats
+                                textRole: "label"
+                                valueRole: "id"
+                                displayText: currentIndex >= 0 ? currentText : qsTr("Best available")
+                                popup.width: Math.max(width, 680)
+                                Material.roundedScale: Math.min(4, theme.radius)
+                            }
+                            Label {
+                                objectName: "videoFormatMeta"
+                                Layout.fillWidth: true
+                                visible: videoCombo.currentIndex >= 0
+                                text: videoCombo.currentIndex >= 0 ? win.formatMeta(videoFormats[videoCombo.currentIndex]) : ""
+                                wrapMode: Text.WordWrap
+                                color: win.mutedColor
+                                font.pixelSize: fs(11)
+                            }
+                            Label { text: qsTr("Audio format") }
+                            QdlCombo {
+                                id: audioCombo
+                                objectName: "audioCombo"
+                                Layout.fillWidth: true
+                                model: audioFormats
+                                textRole: "label"
+                                valueRole: "id"
+                                displayText: currentIndex >= 0 ? currentText : qsTr("Best available")
+                                popup.width: Math.max(width, 680)
+                                Material.roundedScale: Math.min(4, theme.radius)
+                            }
+                            Label {
+                                objectName: "audioFormatMeta"
+                                Layout.fillWidth: true
+                                visible: audioCombo.currentIndex >= 0
+                                text: audioCombo.currentIndex >= 0 ? win.formatMeta(audioFormats[audioCombo.currentIndex]) : ""
+                                wrapMode: Text.WordWrap
+                                color: win.mutedColor
+                                font.pixelSize: fs(11)
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                CheckBox {
+                                    id: subsBox
+                                    text: qsTr("Subtitles")
+                                    Material.roundedScale: Math.min(4, theme.radius)
+                                }
+                                CheckBox {
+                                    id: chaptersBox
+                                    text: qsTr("Chapters")
+                                    Material.roundedScale: Math.min(4, theme.radius)
+                                }
+                                CheckBox {
+                                    id: descriptionBox
+                                    text: qsTr("Description")
+                                    Material.roundedScale: Math.min(4, theme.radius)
+                                }
+                            }
                         }
-                        BusyIndicator {
-                            running: win.formatsBusy
-                            visible: win.formatsBusy
-                        }
-                        Item { Layout.fillWidth: true }
                     }
-                    Label { text: qsTr("Video format") }
-                    ComboBox {
-                        id: videoCombo
-                        objectName: "videoCombo"
-                        Layout.fillWidth: true
-                        model: videoFormats
-                        textRole: "label"
-                        valueRole: "id"
-                        displayText: currentIndex >= 0 ? currentText : qsTr("Best available")
-                        popup.width: Math.max(width, 680)
-                        Material.roundedScale: Math.min(4, theme.radius)
-                    }
-                    Label {
-                        objectName: "videoFormatMeta"
-                        Layout.fillWidth: true
-                        visible: videoCombo.currentIndex >= 0
-                        text: videoCombo.currentIndex >= 0 ? win.formatMeta(videoFormats[videoCombo.currentIndex]) : ""
-                        wrapMode: Text.WordWrap
-                        color: "#888"
-                        font.pixelSize: 11
-                    }
-                    Label { text: qsTr("Audio format") }
-                    ComboBox {
-                        id: audioCombo
-                        objectName: "audioCombo"
-                        Layout.fillWidth: true
-                        model: audioFormats
-                        textRole: "label"
-                        valueRole: "id"
-                        displayText: currentIndex >= 0 ? currentText : qsTr("Best available")
-                        popup.width: Math.max(width, 680)
-                        Material.roundedScale: Math.min(4, theme.radius)
-                    }
-                    Label {
-                        objectName: "audioFormatMeta"
-                        Layout.fillWidth: true
-                        visible: audioCombo.currentIndex >= 0
-                        text: audioCombo.currentIndex >= 0 ? win.formatMeta(audioFormats[audioCombo.currentIndex]) : ""
-                        wrapMode: Text.WordWrap
-                        color: "#888"
-                        font.pixelSize: 11
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        CheckBox {
-                            id: subsBox
-                            text: qsTr("Subtitles")
-                            Material.roundedScale: Math.min(4, theme.radius)
-                        }
-                        CheckBox {
-                            id: chaptersBox
-                            text: qsTr("Chapters")
-                            Material.roundedScale: Math.min(4, theme.radius)
-                        }
-                        CheckBox {
-                            id: descriptionBox
-                            text: qsTr("Description")
-                            Material.roundedScale: Math.min(4, theme.radius)
-                        }
-                    }
-                    TextField {
+                    // Keep the destination visible even when the format options
+                    // have to scroll on a short window.
+                    QdlField {
                         id: dirField
                         Layout.fillWidth: true
                         text: "~/Downloads"
@@ -1383,18 +1699,17 @@ ApplicationWindow {
                         text: mediaError
                         visible: mediaError !== ""
                         wrapMode: Text.WordWrap
-                        color: "#ff6666"
+                        color: win.dangerColor
                     }
-                    Item { Layout.fillHeight: true }
                     RowLayout {
                         Layout.fillWidth: true
-                        Button {
+                        QdlQuietButton {
                             text: qsTr("Cancel")
                             onClicked: mediaDialogVisible = false
                             Material.roundedScale: Math.min(4, theme.radius)
                         }
                         Item { Layout.fillWidth: true }
-                        Button {
+                        QdlPrimaryButton {
                             objectName: "startMediaButton"
                             text: qsTr("Start")
                             onClicked: win.startMedia()
@@ -1408,7 +1723,7 @@ ApplicationWindow {
         Rectangle {
             anchors.fill: parent
             visible: win.helpVisible
-            color: "#cc000000"
+            color: Qt.rgba(0, 0, 0, 0.55)
             MouseArea {
                 anchors.fill: parent
                 onClicked: win.helpVisible = false
@@ -1417,17 +1732,20 @@ ApplicationWindow {
                 anchors.centerIn: parent
                 width: Math.min(500, parent.width - 48)
                 height: 350
-                color: "#18181b"
+                color: win.panelColor
                 radius: Math.min(8, theme.radius)
-                border.color: theme.accent
+                border.width: 1
+                border.color: Qt.rgba(win.foregroundColor.r, win.foregroundColor.g,
+                                      win.foregroundColor.b, 0.12)
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: 20
                     spacing: 8
                     Label {
                         text: qsTr("Shortcuts")
-                        font.pixelSize: 20
-                        color: theme.accent
+                        font.pixelSize: fs(20)
+                        font.bold: true
+                        color: win.accentColor
                     }
                     Label {
                         Layout.fillWidth: true
@@ -1435,7 +1753,6 @@ ApplicationWindow {
                         text: qsTr("Space — add the URL above\n"
                                    + "Ctrl+L — focus the URL field\n"
                                    + "Ctrl+M — media options\n"
-                                   + "Ctrl+R — refresh\n"
                                    + "/ — filter the current list\n"
                                    + "Ctrl+1/2/3/4 — switch tabs\n"
                                    + "Q — quit\n"
@@ -1444,8 +1761,8 @@ ApplicationWindow {
                     Item { Layout.fillHeight: true }
                     Label {
                         text: qsTr("Backend: %1").arg(backend.scriptPath)
-                        font.pixelSize: 11
-                        color: "#888"
+                        font.pixelSize: fs(11)
+                        color: win.mutedColor
                         elide: Text.ElideRight
                     }
                 }

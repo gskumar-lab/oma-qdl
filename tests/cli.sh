@@ -134,6 +134,16 @@ PLAYLIST=$(PATH="$TMP/fakebin:$PATH" XDG_DATA_HOME="$TMP/data" \
   bash "$ROOT/data/integrated-downloader.sh" --json formats "$URL" true)
 check_formats "$PLAYLIST"
 
+# An input that is neither a URL nor a readable file is reported as a failure
+# instead of quietly succeeding with nothing queued.
+if XDG_DATA_HOME="$TMP/invalid-data" QDL_RPC_PORT=6898 \
+  bash "$ROOT/data/integrated-downloader.sh" --json add 'not a url' \
+  > "$TMP/add.out" 2> "$TMP/add.err"; then
+  echo "add accepted an invalid URL" >&2
+  exit 1
+fi
+grep -q 'No valid URLs or .torrent files found' "$TMP/add.err"
+
 # Completed media entries use the real file name, and notifications are tagged
 # so they replace each other instead of piling up.
 cat > "$TMP/fakebin/notify-send" <<EOF

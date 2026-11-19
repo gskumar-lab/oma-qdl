@@ -241,18 +241,22 @@ add_standard_download() {
             else
                 payload=$(jq -n --arg token "token:$RPC_SECRET" --arg u "$url" --arg dir "$target_dir" '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.addUri", "params":[$token, [$u], {"dir": $dir}]}')
             fi
-            curl -s -d "$payload" "http://localhost:$RPC_PORT/jsonrpc" > /dev/null
-            ((added_count++))
+            response=$(curl -s -d "$payload" "http://localhost:$RPC_PORT/jsonrpc")
+            if printf '%s' "$response" | jq -e 'has("result")' > /dev/null 2>&1; then
+                ((added_count++))
+            fi
         fi
     done <<< "$url_list"
 
     if [[ "$added_count" -gt 0 ]]; then
         echo -e "\n✔ Added $added_count standard download(s) to queue."
         if command -v notify-send &> /dev/null; then notify queue "Added to queue" "$added_count download(s) started."; fi
-    else
-        echo -e "\n✖ No valid URLs or .torrent files found."
+        sleep 1
+        return 0
     fi
+    echo -e "\n✖ No valid URLs or .torrent files found."
     sleep 1
+    return 1
 }
 
 run_ytdlp_download() {
@@ -922,8 +926,16 @@ if [[ $# -gt 0 ]]; then
                         json_done ;;
                     add)
                         [[ -n "$2" ]] || json_fail "--json add needs a URL"
+                        input="${2#\'}"; input="${input%\'}"; input="${input#\"}"; input="${input%\"}"
+                        # Reject obvious non-URLs before starting aria2 for
+                        # nothing, then report a list that contained no URLs.
+                        if [[ ! "$input" =~ ^(https?|ftp|magnet): && ! -f "$input" ]]; then
+                            json_fail "No valid URLs or .torrent files found"
+                        fi
                         add_standard_download "$2" > /dev/null 2>&1
+                        status=$?
                         check_daemon_shutdown
+                        [[ $status -eq 0 ]] || json_fail "No valid URLs or .torrent files found"
                         json_done ;;
                     media)
                         [[ -n "$2" ]] || json_fail "--json media needs a URL"

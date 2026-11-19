@@ -1,4 +1,5 @@
 #include <QClipboard>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -191,6 +192,46 @@ esac
         const QStringList args = QString::fromUtf8(file.readAll()).trimmed().split('\n');
         QCOMPARE(args, QStringList({"--json", "media_options", url, "true", "248", "140",
                                     "true", "true", "false", "~/Movies"}));
+        qunsetenv("OMA_QDL_SCRIPT");
+    }
+
+    void backendIgnoresSupersededFormatRequests()
+    {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        const QString body = R"sh(#!/bin/sh
+case "$2" in
+  snapshot) echo '{"ok":true,"data":{"active":[],"queue":[],"limit":"0","history":[],"completed":[]}}' ;;
+  formats)
+    if [ "$3" = "slow" ]; then
+      sleep 2
+      echo '{"ok":true,"data":[{"id":"slow","kind":"video"}]}'
+    else
+      echo '{"ok":true,"data":[{"id":"fast","kind":"video"}]}'
+    fi
+    ;;
+  *) echo '{"ok":true}' ;;
+esac
+)sh";
+        QVERIFY(write(script, body.toUtf8()));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+
+        Backend backend;
+        QSignalSpy ready(&backend, &Backend::formatsReady);
+        QSignalSpy failed(&backend, &Backend::formatsFailed);
+
+        backend.fetchFormats("slow", false);
+        QTest::qWait(100);
+        backend.fetchFormats("fast", false);
+
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 5000);
+        // Cancelling the first request must not report it as a failure for the
+        // second one, and must not clear the formats that arrive later.
+        QCOMPARE(failed.count(), 0);
+        const QVariantList formats = ready.takeFirst().at(0).value<QVariantList>();
+        QCOMPARE(formats.size(), 1);
+        QCOMPARE(formats.first().toMap().value("id").toString(), QString("fast"));
         qunsetenv("OMA_QDL_SCRIPT");
     }
 
@@ -716,9 +757,16 @@ esac
         QVERIFY(statusLabel);
         QVERIFY(bottomBar->mapToScene(QPointF(0, 0)).y() > tabs->mapToScene(QPointF(0, 0)).y());
 
-        // Applying a limit drives the headless command and reports it.
+        // Applying a limit drives the headless command and reports it. The
+        // action is disabled while the field is empty, so Enter/Apply cannot
+        // send a meaningless setlimit command.
+        auto *applyButton = itemNamed(content, "applyLimitButton");
+        QVERIFY(applyButton);
+        limitField->setProperty("text", "");
+        QVERIFY(!applyButton->property("enabled").toBool());
         before = readActions().size();
         limitField->setProperty("text", "2M");
+        QVERIFY(applyButton->property("enabled").toBool());
         QVERIFY(clickNth("applyLimitButton", 0));
         QCOMPARE(readActions().mid(before), QStringList({"--json setlimit 2M"}));
         QCOMPARE(statusLabel->property("text").toString(), QString("Speed limit set to 2M"));
@@ -731,6 +779,32 @@ esac
         QCOMPARE(readActions().mid(before), QStringList({
             "--json setlimit 1M", "--json setlimit 5M", "--json setlimit 0"
         }));
+
+        // Refresh is intentionally absent; the app refreshes as part of every
+        // snapshot instead of exposing a redundant button.
+        QVERIFY(!itemNamed(content, "refreshButton"));
+
+        // Speed presets stay on the left with the rest of the speed controls.
+        auto *preset = itemNamed(content, "presetLimitUnlimited");
+        QVERIFY(preset);
+        const qreal centerX = content->mapToScene(QPointF(content->width() / 2, 0)).x();
+        QVERIFY(preset->mapToScene(QPointF(0, 0)).x() < centerX);
+
+        // The A-/A+ control changes the persisted UI text size.
+        auto *textDown = itemNamed(content, "textSizeDown");
+        auto *textUp = itemNamed(content, "textSizeUp");
+        auto *textLabel = itemNamed(content, "textSizeLabel");
+        QVERIFY(textDown);
+        QVERIFY(textUp);
+        QVERIFY(textLabel);
+        QCOMPARE(theme.textSize(), 14);
+        QCOMPARE(textLabel->property("text").toString(), QString("Text 14"));
+        click(textUp);
+        QCOMPARE(theme.textSize(), 16);
+        QCOMPARE(textLabel->property("text").toString(), QString("Text 16"));
+        click(textDown);
+        QCOMPARE(theme.textSize(), 14);
+        QCOMPARE(textLabel->property("text").toString(), QString("Text 14"));
 
         // The checkbox switches between Omarchy and the default theme.
         auto *themeCheck = itemNamed(content, "themeFollowCheck");
@@ -845,6 +919,10 @@ esac
         click(fetch);
         QTRY_COMPARE(video->property("count").toInt(), 1);
         QTRY_COMPARE(audio->property("count").toInt(), 1);
+        // Fetching must not silently pick the first row.
+        QCOMPARE(video->property("currentIndex").toInt(), -1);
+        QCOMPARE(audio->property("currentIndex").toInt(), -1);
+        QCOMPARE(video->property("displayText").toString(), QString("Best available"));
 
         video->setProperty("currentIndex", 0);
         audio->setProperty("currentIndex", 0);
@@ -876,23 +954,133 @@ esac
         qunsetenv("OMA_QDL_SCRIPT");
     }
 
+    void qmlTypingKeepsShortcutKeysInTheField()
+    {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        // A valid fuzzy subsequence far from the start used to score below
+        // zero and disappear from the filtered list.
+        const QString longName = QString(100, 'x') + "az";
+        const QString body = "#!/bin/sh\n"
+            "case \"$2\" in\n"
+            "  snapshot) echo '{\"ok\":true,\"data\":{\"active\":[{\"id\":\"GID1\",\"name\":\"" + longName + "\"}],"
+            "\"queue\":[],\"limit\":\"0\",\"history\":[],\"completed\":[]}}' ;;\n"
+            "  *) echo '{\"ok\":true}' ;;\n"
+            "esac\n";
+        QVERIFY(write(script, body.toUtf8()));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+
+        Translator translator("/nonexistent", QDir::currentPath() + "/../../src/i18n");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl::fromLocalFile(QFileInfo("../../src/Main.qml").absoluteFilePath()));
+        QVERIFY2(!engine.rootObjects().isEmpty(), "Main.qml failed to load");
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->setWidth(960);
+        window->setHeight(680);
+        window->show();
+        window->requestActivate();
+        QTest::qWait(300);
+
+        QQuickItem *content = window->contentItem();
+        QObject *root = engine.rootObjects().first();
+        auto *urlField = itemNamed(content, "urlField");
+        auto *searchField = itemNamed(content, "searchField");
+        auto *addButton = itemNamed(content, "addButton");
+        auto *quitShortcut = root->findChild<QObject *>("quitShortcut");
+        QVERIFY(urlField);
+        QVERIFY(searchField);
+        QVERIFY(addButton);
+        QVERIFY(quitShortcut);
+
+        urlField->forceActiveFocus();
+        const QString url = "https://example.org/watch?v=1";
+        urlField->setProperty("text", url);
+        QTest::qWait(50);
+        QVERIFY(urlField->hasActiveFocus());
+        QVERIFY(!quitShortcut->property("enabled").toBool());
+
+        // "/" and "?" are ordinary URL characters, not shortcuts, while the
+        // URL field is being edited.
+        QTest::keyClick(window, Qt::Key_Slash);
+        QTest::keyClick(window, Qt::Key_Question);
+        QTest::qWait(50);
+        QVERIFY(urlField->hasActiveFocus());
+        QVERIFY(!searchField->hasActiveFocus());
+        QCOMPARE(root->property("helpVisible").toBool(), false);
+        QVERIFY(urlField->property("text").toString().startsWith(url));
+
+        // The same keys still work once focus leaves a text field.
+        addButton->forceActiveFocus();
+        QTest::qWait(50);
+        QVERIFY(quitShortcut->property("enabled").toBool());
+        QTest::keyClick(window, Qt::Key_Question);
+        QTest::qWait(50);
+        QCOMPARE(root->property("helpVisible").toBool(), true);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTest::qWait(50);
+        QCOMPARE(root->property("helpVisible").toBool(), false);
+
+        // Escape also closes the media dialog.
+        QVERIFY(QMetaObject::invokeMethod(root, "openMediaDialog"));
+        QTest::qWait(100);
+        QCOMPARE(root->property("mediaDialogVisible").toBool(), true);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTest::qWait(50);
+        QCOMPARE(root->property("mediaDialogVisible").toBool(), false);
+
+        // A poor but valid subsequence match is still shown.
+        searchField->setProperty("text", "az");
+        QVERIFY(QMetaObject::invokeMethod(root, "rebuildViews"));
+        QTest::qWait(50);
+        QCOMPARE(root->property("shownActive").toList().size(), 1);
+
+        qunsetenv("OMA_QDL_SCRIPT");
+    }
+
     void themeFallsBack()
     {
         QTemporaryDir dir;
         Theme theme(dir.path());
         QCOMPARE(theme.accent(), QString("#FFD60A"));
         QCOMPARE(theme.accentForeground(), QString("black"));
+        QCOMPARE(theme.textSize(), 14);
     }
 
     void themeReadsAccent()
     {
         QTemporaryDir dir;
         QDir(dir.path()).mkpath("theme");
-        QVERIFY(write(dir.path() + "/theme/colors.toml", "accent = \"#112233\"\n"));
+        QVERIFY(write(dir.path() + "/theme/colors.toml",
+                      "accent = \"#112233\"\n"
+                      "background = \"#1e1e2e\"\n"
+                      "darker_background = \"#101019\"\n"
+                      "lighter_background = \"#313244\"\n"
+                      "foreground = \"#cdd6f4\"\n"
+                      "muted = \"#585b70\"\n"
+                      "red = \"#f38ba8\"\n"
+                      "green = \"#a6e3a1\"\n"
+                      "yellow = \"#f9e2af\"\n"
+                      "blue = \"#89b4fa\"\n"));
 
         Theme theme(dir.path());
         QCOMPARE(theme.accent(), QString("#112233"));
         QCOMPARE(theme.accentForeground(), QString("white"));
+        QCOMPARE(theme.background(), QString("#1e1e2e"));
+        QCOMPARE(theme.darkerBackground(), QString("#101019"));
+        QCOMPARE(theme.panel(), QString("#313244"));
+        QCOMPARE(theme.foreground(), QString("#cdd6f4"));
+        QCOMPARE(theme.muted(), QString("#585b70"));
+        QCOMPARE(theme.red(), QString("#f38ba8"));
+        QCOMPARE(theme.green(), QString("#a6e3a1"));
+        QCOMPARE(theme.yellow(), QString("#f9e2af"));
+        QCOMPARE(theme.blue(), QString("#89b4fa"));
     }
 
     void themeToggleUsesDefaultAndPersists()
@@ -918,6 +1106,26 @@ esac
         reloaded.setFollowOmarchy(true);
         QCOMPARE(reloaded.followOmarchy(), true);
         QCOMPARE(reloaded.accent(), QString("#112233"));
+    }
+
+    void themeTextSizePersistsAndClamps()
+    {
+        QTemporaryDir dir;
+        const QString config = dir.filePath("settings.json");
+        Theme theme(dir.path(), nullptr, QString(), config);
+        QSignalSpy changed(&theme, &Theme::changed);
+        QCOMPARE(theme.textSize(), 14);
+
+        theme.setTextSize(16);
+        QCOMPARE(theme.textSize(), 16);
+        QCOMPARE(changed.count(), 1);
+
+        Theme reloaded(dir.path(), nullptr, QString(), config);
+        QCOMPARE(reloaded.textSize(), 16);
+        reloaded.setTextSize(99);
+        QCOMPARE(reloaded.textSize(), 18);
+        reloaded.setTextSize(0);
+        QCOMPARE(reloaded.textSize(), 12);
     }
 
     void themeFollowsHyprlandRounding()
@@ -995,8 +1203,18 @@ esac
         QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
         qputenv("OMA_QDL_SCRIPT", script.toUtf8());
 
-        Translator translator("/nonexistent", QDir::currentPath() + "/../../src/i18n");
+        // Defaults match the README. The overrides make it possible to inspect
+        // the window at its minimum size and in a longer language.
+        const QString language = qEnvironmentVariable("OMA_QDL_SCREENSHOT_LANGUAGE");
+        const QString languageFile = dir.filePath("language");
+        if (!language.isEmpty())
+            QVERIFY(write(languageFile, language.toUtf8() + "\n"));
+
+        Translator translator(languageFile, QDir::currentPath() + "/../../src/i18n");
+        QCoreApplication::installTranslator(&translator);
         Theme theme(dir.path());
+        if (qEnvironmentVariableIsSet("OMA_QDL_SCREENSHOT_TEXT_SIZE"))
+            theme.setTextSize(qEnvironmentVariableIntValue("OMA_QDL_SCREENSHOT_TEXT_SIZE"));
         Backend backend;
         QQmlApplicationEngine engine;
         engine.rootContext()->setContextProperty("translator", &translator);
@@ -1006,13 +1224,94 @@ esac
         QVERIFY2(!engine.rootObjects().isEmpty(), "Main.qml failed to load");
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window);
-        window->setWidth(1100);
-        window->setHeight(720);
+        const int width = qEnvironmentVariableIntValue("OMA_QDL_SCREENSHOT_WIDTH");
+        const int height = qEnvironmentVariableIntValue("OMA_QDL_SCREENSHOT_HEIGHT");
+        window->setWidth(width > 0 ? width : 1100);
+        window->setHeight(height > 0 ? height : 720);
         window->show();
         QTRY_COMPARE(backend.active().size(), 2);
         QTest::qWait(400);
         QVERIFY(window->grabWindow().save(out + "/screenshot.png"));
 
+        QCoreApplication::removeTranslator(&translator);
+        qunsetenv("OMA_QDL_SCRIPT");
+    }
+
+    void rendersReadmeMediaScreenshot()
+    {
+        const QString out = qEnvironmentVariable("OMA_QDL_SCREENSHOT_DIR");
+        if (out.isEmpty())
+            QSKIP("Set OMA_QDL_SCREENSHOT_DIR to render the README screenshot");
+
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        const QString snapshot = dir.filePath("snapshot.json");
+        const QString formats = dir.filePath("formats.json");
+        QFile snapshotFixture(QFileInfo("../../tests/screenshot-snapshot.json").absoluteFilePath());
+        QVERIFY(snapshotFixture.open(QIODevice::ReadOnly));
+        QVERIFY(write(snapshot, snapshotFixture.readAll()));
+        QFile formatsFixture(QFileInfo("../../tests/screenshot-formats.json").absoluteFilePath());
+        QVERIFY(formatsFixture.open(QIODevice::ReadOnly));
+        QVERIFY(write(formats, formatsFixture.readAll()));
+        const QString body = QStringLiteral(
+            "#!/bin/sh\n"
+            "case \"$2\" in\n"
+            "  snapshot) cat '%1' ;;\n"
+            "  formats) cat '%2' ;;\n"
+            "  *) echo '{\"ok\":true}' ;;\n"
+            "esac\n").arg(snapshot, formats);
+        QVERIFY(write(script, body.toUtf8()));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+
+        const QString language = qEnvironmentVariable("OMA_QDL_SCREENSHOT_LANGUAGE");
+        const QString languageFile = dir.filePath("language");
+        if (!language.isEmpty())
+            QVERIFY(write(languageFile, language.toUtf8() + "\n"));
+
+        Translator translator(languageFile, QDir::currentPath() + "/../../src/i18n");
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(dir.path());
+        if (qEnvironmentVariableIsSet("OMA_QDL_SCREENSHOT_TEXT_SIZE"))
+            theme.setTextSize(qEnvironmentVariableIntValue("OMA_QDL_SCREENSHOT_TEXT_SIZE"));
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl::fromLocalFile(QFileInfo("../../src/Main.qml").absoluteFilePath()));
+        QVERIFY2(!engine.rootObjects().isEmpty(), "Main.qml failed to load");
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        const int width = qEnvironmentVariableIntValue("OMA_QDL_SCREENSHOT_WIDTH");
+        const int height = qEnvironmentVariableIntValue("OMA_QDL_SCREENSHOT_HEIGHT");
+        window->setWidth(width > 0 ? width : 1100);
+        window->setHeight(height > 0 ? height : 720);
+        window->show();
+        QTRY_COMPARE(backend.active().size(), 2);
+        QTest::qWait(300);
+
+        QObject *root = engine.rootObjects().first();
+        QVERIFY(QMetaObject::invokeMethod(root, "openMediaDialog"));
+        QTest::qWait(50);
+        auto *mediaUrl = itemNamed(window->contentItem(), "mediaUrlField");
+        auto *fetch = itemNamed(window->contentItem(), "fetchFormatsButton");
+        auto *video = itemNamed(window->contentItem(), "videoCombo");
+        auto *audio = itemNamed(window->contentItem(), "audioCombo");
+        QVERIFY(mediaUrl);
+        QVERIFY(fetch);
+        QVERIFY(video);
+        QVERIFY(audio);
+        mediaUrl->setProperty("text", "https://example.org/watch?v=omarchy");
+        click(fetch);
+        QTRY_COMPARE(video->property("count").toInt(), 1);
+        QTRY_COMPARE(audio->property("count").toInt(), 1);
+        video->setProperty("currentIndex", 0);
+        audio->setProperty("currentIndex", 0);
+        QTest::qWait(300);
+        QVERIFY(window->grabWindow().save(out + "/screenshot-media.png"));
+
+        QCoreApplication::removeTranslator(&translator);
         qunsetenv("OMA_QDL_SCRIPT");
     }
 
