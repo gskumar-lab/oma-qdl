@@ -5,16 +5,22 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PKG_VER="1.2.7"
 
 install_latest_ytdlp() {
-    local current_ver current_year arch asset_url
+    local current_ver current_year arch asset_url active_ytdlp
     if [ -x /usr/local/bin/yt-dlp ]; then
-        echo "==> Updating /usr/local/bin/yt-dlp..."
-        sudo /usr/local/bin/yt-dlp -U || true
-        return 0
+        current_ver="$(/usr/local/bin/yt-dlp --version 2>/dev/null || true)"
+        current_year="${current_ver%%.*}"
+        if [ -n "$current_year" ] && [ "$current_year" -ge 2026 ] 2>/dev/null; then
+            echo "==> Updating /usr/local/bin/yt-dlp ($current_ver)..."
+            sudo /usr/local/bin/yt-dlp -U || true
+            hash -r
+            return 0
+        fi
     fi
 
     current_ver="$(yt-dlp --version 2>/dev/null || true)"
     current_year="${current_ver%%.*}"
-    if [ -n "$current_year" ] && [ "$current_year" -ge 2026 ] 2>/dev/null; then
+    if [ -n "$current_year" ] && [ "$current_year" -ge 2026 ] 2>/dev/null && [ ! -e /usr/local/bin/yt-dlp ]; then
+        echo "==> yt-dlp is up to date ($current_ver)."
         return 0
     fi
 
@@ -28,6 +34,24 @@ install_latest_ytdlp() {
     echo "==> Installing latest official yt-dlp to /usr/local/bin/yt-dlp..."
     sudo curl -fsSL "$asset_url" -o /usr/local/bin/yt-dlp
     sudo chmod a+rx /usr/local/bin/yt-dlp
+
+    # If another yt-dlp earlier in PATH (e.g. ~/.local/bin/yt-dlp) is older, replace it too
+    hash -r
+    active_ytdlp="$(command -v yt-dlp 2>/dev/null || true)"
+    if [ -n "$active_ytdlp" ] && [ "$active_ytdlp" != "/usr/local/bin/yt-dlp" ]; then
+        current_ver="$("$active_ytdlp" --version 2>/dev/null || true)"
+        current_year="${current_ver%%.*}"
+        if [ -z "$current_year" ] || [ "$current_year" -lt 2026 ] 2>/dev/null; then
+            echo "==> Replacing outdated yt-dlp at $active_ytdlp ($current_ver)..."
+            if [ -w "$(dirname "$active_ytdlp")" ]; then
+                cp -f /usr/local/bin/yt-dlp "$active_ytdlp" && chmod a+rx "$active_ytdlp"
+            else
+                sudo cp -f /usr/local/bin/yt-dlp "$active_ytdlp" && sudo chmod a+rx "$active_ytdlp"
+            fi
+        fi
+    fi
+    hash -r
+    echo "==> Active yt-dlp: $(command -v yt-dlp) ($(yt-dlp --version 2>/dev/null || echo unknown))"
 }
 
 # Detect distribution family
@@ -80,14 +104,10 @@ elif [[ "$distro" =~ ^(debian|ubuntu|linuxmint|pop|elementary|zorin|kali|neon)$ 
         sudo apt-get install -y "${MISSING_DEPS[@]}"
     fi
 
-    # Remove outdated APT yt-dlp package if present so /usr/local/bin/yt-dlp is always used
+    # Always remove the APT yt-dlp package if present so /usr/local/bin/yt-dlp is used
     if dpkg-query -W -f='${Status}' yt-dlp 2>/dev/null | grep -q "install ok installed"; then
-        apt_ytdlp_ver="$(dpkg-query -W -f='${Version}' yt-dlp 2>/dev/null || true)"
-        apt_ytdlp_year="${apt_ytdlp_ver%%.*}"
-        if [ -z "$apt_ytdlp_year" ] || [ "$apt_ytdlp_year" -lt 2026 ] 2>/dev/null; then
-            echo "==> Removing outdated APT yt-dlp ($apt_ytdlp_ver)..."
-            sudo apt-get remove -y yt-dlp || true
-        fi
+        echo "==> Removing outdated APT yt-dlp package..."
+        sudo apt-get purge -y yt-dlp || true
     fi
 
     # Debian/Ubuntu/Mint APT repositories ship outdated yt-dlp releases that fail
@@ -101,7 +121,7 @@ elif [[ "$distro" =~ ^(debian|ubuntu|linuxmint|pop|elementary|zorin|kali|neon)$ 
     DEB_FILE="$PROJECT_DIR/build/oma-qdl_${PKG_VER}_${ARCH}.deb"
     if [ -f "$DEB_FILE" ]; then
         if command -v apt >/dev/null 2>&1; then
-            sudo apt install -y --reinstall "$DEB_FILE"
+            sudo apt install -y --no-install-recommends --reinstall "$DEB_FILE"
         else
             sudo dpkg -i "$DEB_FILE"
         fi
