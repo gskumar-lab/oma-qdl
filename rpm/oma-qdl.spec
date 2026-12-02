@@ -19,7 +19,8 @@ Requires:       fzf
 Requires:       curl
 Requires:       jq
 Requires:       libnotify
-Recommends:     yt-dlp
+Requires:       nodejs
+Suggests:       yt-dlp
 Recommends:     ffmpeg
 
 %description

@@ -34,8 +34,8 @@ Section: net
 Priority: optional
 Architecture: ${ARCH}
 Maintainer: SanthoshKumar G <gskumar25792@gmail.com>
-Depends: libc6, libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6quick6, libqt6quickcontrols2-6, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtqml-models, qml6-module-qtqml-workerscript, aria2, fzf, curl, jq, ffmpeg, libnotify-bin
-Recommends: yt-dlp
+Depends: libc6, libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6quick6, libqt6quickcontrols2-6, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtqml-models, qml6-module-qtqml-workerscript, aria2, fzf, curl, jq, ffmpeg, libnotify-bin, nodejs
+Suggests: yt-dlp
 Description: Desktop GUI and CLI wrapper for the Quick Downloader script
  A one-window Qt 6 / QML desktop app and JSON CLI wrapper for the Quick
  Downloader script supporting HTTP(S), FTP, magnet, .torrent, and yt-dlp

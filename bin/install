@@ -80,6 +80,16 @@ elif [[ "$distro" =~ ^(debian|ubuntu|linuxmint|pop|elementary|zorin|kali|neon)$ 
         sudo apt-get install -y "${MISSING_DEPS[@]}"
     fi
 
+    # Remove outdated APT yt-dlp package if present so /usr/local/bin/yt-dlp is always used
+    if dpkg-query -W -f='${Status}' yt-dlp 2>/dev/null | grep -q "install ok installed"; then
+        apt_ytdlp_ver="$(dpkg-query -W -f='${Version}' yt-dlp 2>/dev/null || true)"
+        apt_ytdlp_year="${apt_ytdlp_ver%%.*}"
+        if [ -z "$apt_ytdlp_year" ] || [ "$apt_ytdlp_year" -lt 2026 ] 2>/dev/null; then
+            echo "==> Removing outdated APT yt-dlp ($apt_ytdlp_ver)..."
+            sudo apt-get remove -y yt-dlp || true
+        fi
+    fi
+
     # Debian/Ubuntu/Mint APT repositories ship outdated yt-dlp releases that fail
     # YouTube player API checks (HTTP 400); install the current official binary.
     install_latest_ytdlp
