@@ -5,51 +5,49 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PKG_VER="1.2.7"
 
 install_latest_ytdlp() {
-    local current_ver current_year arch asset_url active_ytdlp
+    local current_ver current_year arch asset_url p latest_ver need_download=true
     if [ -x /usr/local/bin/yt-dlp ]; then
         current_ver="$(/usr/local/bin/yt-dlp --version 2>/dev/null || true)"
         current_year="${current_ver%%.*}"
         if [ -n "$current_year" ] && [ "$current_year" -ge 2026 ] 2>/dev/null; then
             echo "==> Updating /usr/local/bin/yt-dlp ($current_ver)..."
             sudo /usr/local/bin/yt-dlp -U || true
-            hash -r
-            return 0
+            need_download=false
         fi
     fi
 
-    current_ver="$(yt-dlp --version 2>/dev/null || true)"
-    current_year="${current_ver%%.*}"
-    if [ -n "$current_year" ] && [ "$current_year" -ge 2026 ] 2>/dev/null && [ ! -e /usr/local/bin/yt-dlp ]; then
-        echo "==> yt-dlp is up to date ($current_ver)."
-        return 0
+    if [ "$need_download" = true ]; then
+        arch="$(uname -m)"
+        case "$arch" in
+            x86_64|amd64) asset_url="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux" ;;
+            aarch64|arm64) asset_url="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux_aarch64" ;;
+            *) asset_url="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp" ;;
+        esac
+
+        echo "==> Installing latest official yt-dlp to /usr/local/bin/yt-dlp..."
+        sudo curl -fsSL "$asset_url" -o /usr/local/bin/yt-dlp
+        sudo chmod a+rx /usr/local/bin/yt-dlp
     fi
 
-    arch="$(uname -m)"
-    case "$arch" in
-        x86_64|amd64) asset_url="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux" ;;
-        aarch64|arm64) asset_url="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux_aarch64" ;;
-        *) asset_url="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp" ;;
-    esac
-
-    echo "==> Installing latest official yt-dlp to /usr/local/bin/yt-dlp..."
-    sudo curl -fsSL "$asset_url" -o /usr/local/bin/yt-dlp
-    sudo chmod a+rx /usr/local/bin/yt-dlp
-
-    # If another yt-dlp earlier in PATH (e.g. ~/.local/bin/yt-dlp) is older, replace it too
+    # Replace any older yt-dlp copy anywhere in PATH or standard bin directories
     hash -r
-    active_ytdlp="$(command -v yt-dlp 2>/dev/null || true)"
-    if [ -n "$active_ytdlp" ] && [ "$active_ytdlp" != "/usr/local/bin/yt-dlp" ]; then
-        current_ver="$("$active_ytdlp" --version 2>/dev/null || true)"
+    latest_ver="$(/usr/local/bin/yt-dlp --version 2>/dev/null || true)"
+    while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        [ -e "$p" ] || [ -L "$p" ] || continue
+        [ "$p" = "/usr/local/bin/yt-dlp" ] && continue
+        current_ver="$("$p" --version 2>/dev/null || true)"
         current_year="${current_ver%%.*}"
         if [ -z "$current_year" ] || [ "$current_year" -lt 2026 ] 2>/dev/null; then
-            echo "==> Replacing outdated yt-dlp at $active_ytdlp ($current_ver)..."
-            if [ -w "$(dirname "$active_ytdlp")" ]; then
-                cp -f /usr/local/bin/yt-dlp "$active_ytdlp" && chmod a+rx "$active_ytdlp"
+            echo "==> Replacing outdated yt-dlp at $p (${current_ver:-unknown} -> ${latest_ver:-latest})..."
+            if [ -w "$(dirname "$p")" ]; then
+                ln -sf /usr/local/bin/yt-dlp "$p"
             else
-                sudo cp -f /usr/local/bin/yt-dlp "$active_ytdlp" && sudo chmod a+rx "$active_ytdlp"
+                sudo ln -sf /usr/local/bin/yt-dlp "$p"
             fi
         fi
-    fi
+    done < <({ type -aP yt-dlp 2>/dev/null || true; printf '%s\n' /usr/bin/yt-dlp "$HOME/.local/bin/yt-dlp"; } | awk '!seen[$0]++')
+
     hash -r
     echo "==> Active yt-dlp: $(command -v yt-dlp) ($(yt-dlp --version 2>/dev/null || echo unknown))"
 }
