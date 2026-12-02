@@ -4,6 +4,32 @@ set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PKG_VER="1.2.7"
 
+install_latest_ytdlp() {
+    local current_ver current_year arch asset_url
+    if [ -x /usr/local/bin/yt-dlp ]; then
+        echo "==> Updating /usr/local/bin/yt-dlp..."
+        sudo /usr/local/bin/yt-dlp -U || true
+        return 0
+    fi
+
+    current_ver="$(yt-dlp --version 2>/dev/null || true)"
+    current_year="${current_ver%%.*}"
+    if [ -n "$current_year" ] && [ "$current_year" -ge 2026 ] 2>/dev/null; then
+        return 0
+    fi
+
+    arch="$(uname -m)"
+    case "$arch" in
+        x86_64|amd64) asset_url="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux" ;;
+        aarch64|arm64) asset_url="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux_aarch64" ;;
+        *) asset_url="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp" ;;
+    esac
+
+    echo "==> Installing latest official yt-dlp to /usr/local/bin/yt-dlp..."
+    sudo curl -fsSL "$asset_url" -o /usr/local/bin/yt-dlp
+    sudo chmod a+rx /usr/local/bin/yt-dlp
+}
+
 # Detect distribution family
 distro=""
 distro_like=""
@@ -39,10 +65,8 @@ elif [[ "$distro" =~ ^(debian|ubuntu|linuxmint|pop|elementary|zorin|kali|neon)$ 
         jq
         ffmpeg
         libnotify-bin
+        nodejs
     )
-    if apt-cache show yt-dlp >/dev/null 2>&1; then
-        DEB_DEPS+=(yt-dlp)
-    fi
 
     MISSING_DEPS=()
     for pkg in "${DEB_DEPS[@]}"; do
@@ -56,9 +80,9 @@ elif [[ "$distro" =~ ^(debian|ubuntu|linuxmint|pop|elementary|zorin|kali|neon)$ 
         sudo apt-get install -y "${MISSING_DEPS[@]}"
     fi
 
-    if ! command -v yt-dlp >/dev/null 2>&1; then
-        echo "==> Note: yt-dlp is not packaged in your APT repos. Install it for media downloads (e.g. pipx install yt-dlp)."
-    fi
+    # Debian/Ubuntu/Mint APT repositories ship outdated yt-dlp releases that fail
+    # YouTube player API checks (HTTP 400); install the current official binary.
+    install_latest_ytdlp
 
     echo "==> Building and installing .deb package..."
     "$PROJECT_DIR/debian/build-deb.sh"
@@ -86,10 +110,8 @@ elif [[ "$distro" =~ ^(fedora|rhel|centos|rocky|almalinux)$ || "$distro_like" =~
         curl
         jq
         libnotify
+        nodejs
     )
-    if dnf list available yt-dlp >/dev/null 2>&1 || rpm -q yt-dlp >/dev/null 2>&1; then
-        RPM_DEPS+=(yt-dlp)
-    fi
     if dnf list available ffmpeg >/dev/null 2>&1 || rpm -q ffmpeg >/dev/null 2>&1; then
         RPM_DEPS+=(ffmpeg)
     elif dnf list available ffmpeg-free >/dev/null 2>&1 || rpm -q ffmpeg-free >/dev/null 2>&1; then
@@ -106,6 +128,7 @@ elif [[ "$distro" =~ ^(fedora|rhel|centos|rocky|almalinux)$ || "$distro_like" =~
         echo "==> Installing missing build/runtime dependencies: ${MISSING_DEPS[*]}"
         sudo dnf install -y "${MISSING_DEPS[@]}"
     fi
+    install_latest_ytdlp
 
     echo "==> Building and installing RPM..."
     "$PROJECT_DIR/rpm/build-rpm.sh"
@@ -126,8 +149,8 @@ elif [[ "$distro" == *"suse"* || "$distro_like" == *"suse"* || -f /etc/SuSE-rele
         fzf
         curl
         jq
-        yt-dlp
         libnotify-tools
+        nodejs
     )
     if zypper --non-interactive info ffmpeg >/dev/null 2>&1; then
         SUSE_DEPS+=(ffmpeg)
@@ -143,6 +166,7 @@ elif [[ "$distro" == *"suse"* || "$distro_like" == *"suse"* || -f /etc/SuSE-rele
         echo "==> Installing missing build/runtime dependencies: ${MISSING_DEPS[*]}"
         sudo zypper install -y "${MISSING_DEPS[@]}"
     fi
+    install_latest_ytdlp
 
     echo "==> Building and installing RPM..."
     "$PROJECT_DIR/rpm/build-rpm.sh"

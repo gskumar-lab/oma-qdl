@@ -80,12 +80,15 @@ cd oma-qdl
 (`g++`, `make`, `qmake6`, `qt6-base-dev`, `qt6-declarative-dev`,
 `qml6-module-qtquick`, `qml6-module-qtquick-window`, `qml6-module-qtquick-controls`,
 `qml6-module-qtquick-layouts`, `qml6-module-qtquick-templates`,
-`qml6-module-qtqml-models`, `qml6-module-qtqml-workerscript`, `libxkbcommon-dev`)
-and runtime tools (`aria2`, `fzf`, `curl`, `jq`, `ffmpeg`, `libnotify-bin`, plus
-`yt-dlp` if available in APT) before building and installing the `.deb` package.
+`qml6-module-qtqml-models`, `qml6-module-qtqml-workerscript`, `libxkbcommon-dev`),
+runtime tools (`aria2`, `fzf`, `curl`, `jq`, `ffmpeg`, `libnotify-bin`, `nodejs`),
+and the latest official `yt-dlp` release binary to `/usr/local/bin/yt-dlp`
+before building and installing the `.deb` package.
 
-> **Note:** On releases where `yt-dlp` is missing or outdated in APT, install
-> it via `pipx install yt-dlp` (or the upstream release binary).
+> **Note on `yt-dlp`:** Debian/Ubuntu/Linux Mint APT repositories ship outdated
+> `yt-dlp` versions that fail on YouTube with `HTTP Error 400: Precondition check failed`
+> (returning only storyboard images). Always use the latest official `yt-dlp`
+> binary (`sudo yt-dlp -U` to update) alongside `nodejs` (or `deno`).
 
 <details>
 <summary>Manual dependency install & .deb build</summary>
@@ -98,7 +101,11 @@ sudo apt-get install -y \
   qml6-module-qtquick-controls qml6-module-qtquick-layouts \
   qml6-module-qtquick-templates qml6-module-qtqml-models \
   qml6-module-qtqml-workerscript libxkbcommon-dev \
-  aria2 fzf curl jq ffmpeg libnotify-bin
+  aria2 fzf curl jq ffmpeg libnotify-bin nodejs
+
+# Install current yt-dlp binary (x86_64; use yt-dlp_linux_aarch64 on ARM64)
+sudo curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux -o /usr/local/bin/yt-dlp
+sudo chmod a+rx /usr/local/bin/yt-dlp
 
 ./debian/build-deb.sh
 sudo apt install -y ./build/oma-qdl_*.deb
