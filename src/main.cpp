@@ -24,7 +24,7 @@ int main(int argc, char *argv[]) {
     const bool graphical = first.isEmpty() || first == "open";
 
     if (first == "-v" || first == "--version") {
-        std::fputs("oma-qdl 1.2.7\n", stdout);
+        std::fputs("oma-qdl 1.2.8\n", stdout);
         return 0;
     }
     if (first == "-h" || first == "--help") {
@@ -62,7 +62,7 @@ int main(int argc, char *argv[]) {
     // state — especially the QML engine and its shortcuts — has been destroyed.
     QGuiApplication app(argc, argv);
     app.setApplicationName("oma-qdl");
-    app.setApplicationVersion("1.2.7");
+    app.setApplicationVersion("1.2.8");
     app.setDesktopFileName("oma-qdl");
     app.setWindowIcon(QIcon::fromTheme("oma-qdl", QIcon(":/oma-qdl.svg")));
     QQuickStyle::setStyle("Material");

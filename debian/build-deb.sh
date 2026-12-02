@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Helper to build a Debian package (.deb) directly
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PKG_VER="1.2.7"
+PKG_VER="1.2.8"
 ARCH=$(dpkg --print-architecture 2>/dev/null || uname -m)
 if [ "$ARCH" = "x86_64" ]; then ARCH="amd64"; fi
 

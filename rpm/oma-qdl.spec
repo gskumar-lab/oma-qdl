@@ -1,5 +1,5 @@
 Name:           oma-qdl
-Version:        1.2.7
+Version:        1.2.8
 Release:        1%{?dist}
 Summary:        A small desktop window for the Quick Downloader script
 
@@ -53,5 +53,9 @@ install -Dm644 pkgbuild/%{name}.svg %{buildroot}%{_datadir}/icons/hicolor/scalab
 %{_datadir}/icons/hicolor/scalable/apps/%{name}.svg
 
 %changelog
+* Wed Dec 02 2026 SanthoshKumar G <gskumar25792@gmail.com> - 1.2.8-1
+- Auto-install official yt-dlp binary and nodejs runtime on non-Arch distros, replacing outdated copies
+- Switch yt-dlp to Suggests in Debian/RPM packaging
+
 * Wed Dec 02 2026 SanthoshKumar G <gskumar25792@gmail.com> - 1.2.7-1
 - Add cross-distribution packaging and Qt 6.2/6.4 compatibility fixes

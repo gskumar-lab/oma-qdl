@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PKG_VER="1.2.7"
+PKG_VER="1.2.8"
 
 install_latest_ytdlp() {
     local current_ver current_year arch asset_url p latest_ver need_download=true

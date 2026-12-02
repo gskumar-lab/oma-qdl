@@ -1,3 +1,10 @@
+oma-qdl (1.2.8-1) unstable; urgency=medium
+
+  * Auto-install official yt-dlp binary and nodejs runtime on non-Arch distros, replacing outdated APT/PATH copies.
+  * Switch yt-dlp to Suggests in Debian/RPM packaging and install .deb with --no-install-recommends.
+
+ -- SanthoshKumar G <gskumar25792@gmail.com>  Wed, 02 Dec 2026 16:10:00 +0530
+
 oma-qdl (1.2.7-1) unstable; urgency=medium
 
   * Add cross-distribution packaging support for Debian, Ubuntu, Linux Mint, Fedora, RHEL, and openSUSE.
