@@ -1,0 +1,17 @@
+#!/usr/bin/make -f
+%:
+	dh $@
+
+override_dh_auto_configure:
+	mkdir -p build
+	cd build && qmake6 ../oma-qdl.pro PREFIX=/usr
+
+override_dh_auto_build:
+	$(MAKE) -C build
+
+override_dh_auto_install:
+	install -Dm755 build/oma-qdl debian/oma-qdl/usr/bin/oma-qdl
+	install -Dm755 data/integrated-downloader.sh debian/oma-qdl/usr/share/oma-qdl/integrated-downloader.sh
+	install -Dm644 pkgbuild/oma-qdl.desktop debian/oma-qdl/usr/share/applications/oma-qdl.desktop
+	install -Dm644 pkgbuild/oma-qdl.svg debian/oma-qdl/usr/share/icons/hicolor/scalable/apps/oma-qdl.svg
+	install -Dm644 LICENSE debian/oma-qdl/usr/share/doc/oma-qdl/copyright

@@ -64,7 +64,7 @@ int main(int argc, char *argv[]) {
     app.setApplicationName("oma-qdl");
     app.setApplicationVersion("1.2.7");
     app.setDesktopFileName("oma-qdl");
-    app.setWindowIcon(QIcon::fromTheme("oma-qdl"));
+    app.setWindowIcon(QIcon::fromTheme("oma-qdl", QIcon(":/oma-qdl.svg")));
     QQuickStyle::setStyle("Material");
 
     Translator translator;

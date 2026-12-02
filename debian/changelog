@@ -1,0 +1,7 @@
+oma-qdl (1.2.7-1) unstable; urgency=medium
+
+  * Add cross-distribution packaging support for Debian, Ubuntu, Linux Mint, Fedora, RHEL, and openSUSE.
+  * Remove Qt 6.5+ Material.roundedScale usage for Qt 6.2/6.4 compatibility.
+  * Bundle application icon fallback and add /usr/local script lookup.
+
+ -- SanthoshKumar G <gskumar25792@gmail.com>  Wed, 02 Dec 2026 15:08:00 +0530

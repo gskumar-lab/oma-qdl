@@ -1,0 +1,56 @@
+Name:           oma-qdl
+Version:        1.2.7
+Release:        1%{?dist}
+Summary:        A small desktop window for the Quick Downloader script
+
+License:        MIT
+URL:            https://github.com/gskumar-lab/oma-qdl
+Source0:        %{name}-%{version}.tar.gz
+
+BuildRequires:  gcc-c++
+BuildRequires:  make
+BuildRequires:  qt6-qtbase-devel
+BuildRequires:  qt6-qtdeclarative-devel
+
+Requires:       qt6-qtbase
+Requires:       qt6-qtdeclarative
+Requires:       aria2
+Requires:       fzf
+Requires:       curl
+Requires:       jq
+Requires:       libnotify
+Recommends:     yt-dlp
+Recommends:     ffmpeg
+
+%description
+A one-window Qt 6 / QML desktop app and JSON CLI wrapper for the Quick
+Downloader script supporting HTTP(S), FTP, magnet, .torrent, and yt-dlp
+media downloads.
+
+%prep
+%setup -q
+
+%build
+mkdir -p build
+cd build
+qmake6 ../oma-qdl.pro PREFIX=%{_prefix}
+%make_build
+
+%install
+rm -rf $RPM_BUILD_ROOT
+install -Dm755 build/%{name} %{buildroot}%{_bindir}/%{name}
+install -Dm755 data/integrated-downloader.sh %{buildroot}%{_datadir}/%{name}/integrated-downloader.sh
+install -Dm644 pkgbuild/%{name}.desktop %{buildroot}%{_datadir}/applications/%{name}.desktop
+install -Dm644 pkgbuild/%{name}.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/%{name}.svg
+
+%files
+%license LICENSE
+%doc README.md
+%{_bindir}/%{name}
+%{_datadir}/%{name}/integrated-downloader.sh
+%{_datadir}/applications/%{name}.desktop
+%{_datadir}/icons/hicolor/scalable/apps/%{name}.svg
+
+%changelog
+* Wed Dec 02 2026 SanthoshKumar G <gskumar25792@gmail.com> - 1.2.7-1
+- Add cross-distribution packaging and Qt 6.2/6.4 compatibility fixes

@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Qt 6 and downloader dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++ \
+            make \
+            qmake6 \
+            qt6-base-dev \
+            qt6-declarative-dev \
+            qml6-module-qtquick \
+            qml6-module-qtquick-window \
+            qml6-module-qtquick-controls \
+            qml6-module-qtquick-layouts \
+            qml6-module-qtquick-templates \
+            qml6-module-qtqml-models \
+            qml6-module-qtqml-workerscript \
+            libgl1-mesa-dev \
+            libxkbcommon-dev \
+            aria2 \
+            fzf \
+            curl \
+            jq \
+            ffmpeg \
+            libnotify-bin
+
+      - name: Build application
+        run: ./bin/build
+
+      - name: Run tests
+        run: ./bin/test
+
+      - name: Build Debian package
+        run: |
+          ./debian/build-deb.sh
+          DEB_PATH=$(ls build/oma-qdl_*.deb)
+          dpkg-deb -I "$DEB_PATH"
+          dpkg-deb -c "$DEB_PATH"
+
+      - name: Upload Debian package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: oma-qdl-deb
+          path: build/oma-qdl_*.deb
+
+  verify-deb-runtime:
+    needs: build-and-test
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Download Debian package
+        uses: actions/download-artifact@v4
+        with:
+          name: oma-qdl-deb
+
+      - name: Install .deb and verify CLI + QML runtime startup
+        run: |
+          sudo apt-get update
+          DEB_PATH=$(ls oma-qdl_*.deb)
+          sudo apt-get install -y "./$DEB_PATH"
+          /usr/bin/oma-qdl --version
+          /usr/bin/oma-qdl --help > /dev/null
+          set +e
+          QT_QPA_PLATFORM=offscreen timeout 3 /usr/bin/oma-qdl
+          rc=$?
+          set -e
+          if [ "$rc" -ne 124 ]; then
+            echo "oma-qdl exited unexpectedly with status $rc"
+            exit 1
+          fi

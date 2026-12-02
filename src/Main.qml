@@ -18,7 +18,6 @@ ApplicationWindow {
     Material.primary: theme.accent
     Material.foreground: theme.foreground
     Material.background: theme.panel
-    Material.roundedScale: theme.radius
 
     readonly property color accentColor: theme.accent
     readonly property color foregroundColor: theme.foreground
@@ -715,7 +714,6 @@ ApplicationWindow {
                         placeholderText: qsTr("URL or .torrent file")
                         selectByMouse: true
                         onAccepted: win.submitUrl()
-                        Material.roundedScale: Math.min(4, theme.radius)
                     }
                     QdlQuietButton {
                         id: pasteButton
@@ -732,20 +730,17 @@ ApplicationWindow {
                             urlField.cursorPosition = urlField.length
                             urlField.paste()
                         }
-                        Material.roundedScale: Math.min(4, theme.radius)
                     }
                 }
                 QdlPrimaryButton {
                     objectName: "addButton"
                     text: qsTr("Add")
                     onClicked: win.submitUrl()
-                    Material.roundedScale: Math.min(4, theme.radius)
                 }
                 QdlQuietButton {
                     objectName: "mediaButton"
                     text: qsTr("Media")
                     onClicked: win.openMediaDialog()
-                    Material.roundedScale: Math.min(4, theme.radius)
                 }
             }
 
@@ -761,20 +756,17 @@ ApplicationWindow {
                     selectByMouse: true
                     onTextChanged: win.rebuildViews()
                     Keys.onEscapePressed: text = ""
-                    Material.roundedScale: Math.min(4, theme.radius)
                 }
                 QdlQuietButton {
                     objectName: "selectAllButton"
                     text: qsTr("Select all")
                     onClicked: win.selectAll()
-                    Material.roundedScale: Math.min(4, theme.radius)
                 }
                 QdlQuietButton {
                     objectName: "clearSelectionButton"
                     text: qsTr("Clear selection")
                     onClicked: win.clearSelection()
                     enabled: win.selectedKeys(win[currentMapName()]).length > 0
-                    Material.roundedScale: Math.min(4, theme.radius)
                 }
             }
 
@@ -810,14 +802,12 @@ ApplicationWindow {
                                 text: qsTr("Pause selected")
                                 enabled: win.selectedActiveCount > 0 && win.selectedActiveIds("pause").length > 0
                                 onClicked: backend.pauseMany(win.selectedActiveIds("pause"))
-                                Material.roundedScale: Math.min(4, theme.radius)
                             }
                             QdlQuietButton {
                                 objectName: "activeResumeSelected"
                                 text: qsTr("Resume selected")
                                 enabled: win.selectedActiveCount > 0 && win.selectedActiveIds("resume").length > 0
                                 onClicked: backend.resumeMany(win.selectedActiveIds("resume"))
-                                Material.roundedScale: Math.min(4, theme.radius)
                             }
                             QdlQuietButton {
                                 objectName: "activeCancelSelected"
@@ -825,7 +815,6 @@ ApplicationWindow {
                                 text: qsTr("Cancel selected")
                                 enabled: win.selectedActiveCount > 0 && win.selectedActiveIds("cancel").length > 0
                                 onClicked: backend.cancelMany(win.selectedActiveIds("cancel"))
-                                Material.roundedScale: Math.min(4, theme.radius)
                             }
                             Item { Layout.fillWidth: true }
                             Label {
@@ -967,14 +956,12 @@ ApplicationWindow {
                                             visible: !win.taskIsPaused(modelData) && !win.taskIsDone(modelData)
                                             text: qsTr("Pause")
                                             onClicked: backend.pause(modelData.id)
-                                            Material.roundedScale: Math.min(4, theme.radius)
                                         }
                                         QdlQuietButton {
                                             objectName: "activeResumeDirect"
                                             visible: win.taskIsPaused(modelData)
                                             text: qsTr("Resume")
                                             onClicked: backend.resume(modelData.id)
-                                            Material.roundedScale: Math.min(4, theme.radius)
                                         }
                                         QdlQuietButton {
                                             objectName: "activeCancelDirect"
@@ -982,7 +969,6 @@ ApplicationWindow {
                                             visible: !win.taskIsDone(modelData)
                                             text: qsTr("Cancel")
                                             onClicked: backend.cancel(modelData.id)
-                                            Material.roundedScale: Math.min(4, theme.radius)
                                         }
                                     }
                                 }
@@ -1012,7 +998,6 @@ ApplicationWindow {
                                 text: qsTr("Resume selected")
                                 enabled: win.selectedQueueResumeCount > 0
                                 onClicked: backend.resumeMany(win.selectedQueueResumeIds())
-                                Material.roundedScale: Math.min(4, theme.radius)
                             }
                             QdlQuietButton {
                                 objectName: "queueRetrySelected"
@@ -1022,7 +1007,6 @@ ApplicationWindow {
                                     var parts = win.selectedQueueParts()
                                     backend.retryItems(parts.kinds, parts.values)
                                 }
-                                Material.roundedScale: Math.min(4, theme.radius)
                             }
                             QdlQuietButton {
                                 objectName: "queueClearSelected"
@@ -1033,7 +1017,6 @@ ApplicationWindow {
                                     var parts = win.selectedQueueParts()
                                     backend.clearItems(parts.kinds, parts.values)
                                 }
-                                Material.roundedScale: Math.min(4, theme.radius)
                             }
                             Item { Layout.fillWidth: true }
                             Label {
@@ -1129,20 +1112,17 @@ ApplicationWindow {
                                         visible: modelData.kind === "aria2"
                                         text: qsTr("Resume")
                                         onClicked: backend.resume(win.queueValue(modelData))
-                                        Material.roundedScale: Math.min(4, theme.radius)
                                     }
                                     QdlQuietButton {
                                         objectName: "queueRetryDirect"
                                         text: qsTr("Retry")
                                         onClicked: backend.retry(modelData.kind, win.queueValue(modelData))
-                                        Material.roundedScale: Math.min(4, theme.radius)
                                     }
                                     QdlQuietButton {
                                         objectName: "queueClearDirect"
                                         danger: true
                                         text: qsTr("Clear")
                                         onClicked: backend.clearItem(modelData.kind, win.queueValue(modelData))
-                                        Material.roundedScale: Math.min(4, theme.radius)
                                     }
                                 }
                             }
@@ -1171,7 +1151,6 @@ ApplicationWindow {
                                 text: qsTr("Clear selected")
                                 enabled: win.selectedTexts(backend.history, win.selectedHistory).length > 0
                                 onClicked: backend.clearHistory(win.selectedTexts(backend.history, win.selectedHistory))
-                                Material.roundedScale: Math.min(4, theme.radius)
                             }
                             QdlQuietButton {
                                 objectName: "historyClearAll"
@@ -1179,7 +1158,6 @@ ApplicationWindow {
                                 text: qsTr("Clear all")
                                 enabled: backend.history.length > 0
                                 onClicked: backend.clearHistory(win.allTexts(backend.history))
-                                Material.roundedScale: Math.min(4, theme.radius)
                             }
                             Item { Layout.fillWidth: true }
                             Label {
@@ -1260,7 +1238,6 @@ ApplicationWindow {
                                         padding: 6
                                         font.pixelSize: fs(11)
                                         onClicked: backend.openHistory(modelData)
-                                        Material.roundedScale: Math.min(4, theme.radius)
                                     }
                                     QdlQuietButton {
                                         objectName: "historyCopyDirect"
@@ -1269,14 +1246,12 @@ ApplicationWindow {
                                         padding: 6
                                         font.pixelSize: fs(11)
                                         onClicked: backend.copyHistory(modelData)
-                                        Material.roundedScale: Math.min(4, theme.radius)
                                     }
                                     QdlQuietButton {
                                         objectName: "historyClearDirect"
                                         danger: true
                                         text: qsTr("Clear")
                                         onClicked: backend.clearHistory([win.keyText(modelData)])
-                                        Material.roundedScale: Math.min(4, theme.radius)
                                     }
                                 }
                             }
@@ -1305,7 +1280,6 @@ ApplicationWindow {
                                 text: qsTr("Clear selected")
                                 enabled: win.selectedTexts(backend.completed, win.selectedCompleted).length > 0
                                 onClicked: backend.clearCompleted(win.selectedTexts(backend.completed, win.selectedCompleted))
-                                Material.roundedScale: Math.min(4, theme.radius)
                             }
                             QdlQuietButton {
                                 objectName: "completedClearAll"
@@ -1313,7 +1287,6 @@ ApplicationWindow {
                                 text: qsTr("Clear all")
                                 enabled: backend.completed.length > 0
                                 onClicked: backend.clearCompleted(win.allTexts(backend.completed))
-                                Material.roundedScale: Math.min(4, theme.radius)
                             }
                             Item { Layout.fillWidth: true }
                             Label {
@@ -1409,7 +1382,6 @@ ApplicationWindow {
                                         padding: 6
                                         font.pixelSize: fs(11)
                                         onClicked: backend.openCompleted(modelData)
-                                        Material.roundedScale: Math.min(4, theme.radius)
                                     }
                                     QdlQuietButton {
                                         objectName: "completedRevealDirect"
@@ -1418,7 +1390,6 @@ ApplicationWindow {
                                         padding: 6
                                         font.pixelSize: fs(11)
                                         onClicked: backend.revealCompleted(modelData)
-                                        Material.roundedScale: Math.min(4, theme.radius)
                                     }
                                     QdlQuietButton {
                                         objectName: "completedCopyDirect"
@@ -1427,14 +1398,12 @@ ApplicationWindow {
                                         padding: 6
                                         font.pixelSize: fs(11)
                                         onClicked: backend.copyCompleted(modelData)
-                                        Material.roundedScale: Math.min(4, theme.radius)
                                     }
                                     QdlQuietButton {
                                         objectName: "completedClearDirect"
                                         danger: true
                                         text: qsTr("Clear")
                                         onClicked: backend.clearCompleted([win.keyText(modelData)])
-                                        Material.roundedScale: Math.min(4, theme.radius)
                                     }
                                 }
                             }
@@ -1725,7 +1694,6 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 placeholderText: qsTr("Media URL")
                                 selectByMouse: true
-                                Material.roundedScale: Math.min(4, theme.radius)
                             }
                             RowLayout {
                                 Layout.fillWidth: true
@@ -1741,13 +1709,11 @@ ApplicationWindow {
                                             audioFormats = []
                                         }
                                     }
-                                    Material.roundedScale: Math.min(4, theme.radius)
                                 }
                                 QdlQuietButton {
                                     objectName: "fetchFormatsButton"
                                     text: qsTr("Fetch formats")
                                     onClicked: win.fetchMediaFormats()
-                                    Material.roundedScale: Math.min(4, theme.radius)
                                 }
                                 BusyIndicator {
                                     running: win.formatsBusy
@@ -1765,7 +1731,6 @@ ApplicationWindow {
                                 valueRole: "id"
                                 displayText: currentIndex >= 0 ? currentText : qsTr("Best available")
                                 popup.width: Math.max(width, 680)
-                                Material.roundedScale: Math.min(4, theme.radius)
                             }
                             Label {
                                 objectName: "videoFormatMeta"
@@ -1786,7 +1751,6 @@ ApplicationWindow {
                                 valueRole: "id"
                                 displayText: currentIndex >= 0 ? currentText : qsTr("Best available")
                                 popup.width: Math.max(width, 680)
-                                Material.roundedScale: Math.min(4, theme.radius)
                             }
                             Label {
                                 objectName: "audioFormatMeta"
@@ -1802,17 +1766,14 @@ ApplicationWindow {
                                 CheckBox {
                                     id: subsBox
                                     text: qsTr("Subtitles")
-                                    Material.roundedScale: Math.min(4, theme.radius)
                                 }
                                 CheckBox {
                                     id: chaptersBox
                                     text: qsTr("Chapters")
-                                    Material.roundedScale: Math.min(4, theme.radius)
                                 }
                                 CheckBox {
                                     id: descriptionBox
                                     text: qsTr("Description")
-                                    Material.roundedScale: Math.min(4, theme.radius)
                                 }
                             }
                         }
@@ -1825,7 +1786,6 @@ ApplicationWindow {
                         text: "~/Downloads"
                         placeholderText: qsTr("Save folder")
                         selectByMouse: true
-                        Material.roundedScale: Math.min(4, theme.radius)
                     }
                     Label {
                         Layout.fillWidth: true
@@ -1839,14 +1799,12 @@ ApplicationWindow {
                         QdlQuietButton {
                             text: qsTr("Cancel")
                             onClicked: mediaDialogVisible = false
-                            Material.roundedScale: Math.min(4, theme.radius)
                         }
                         Item { Layout.fillWidth: true }
                         QdlPrimaryButton {
                             objectName: "startMediaButton"
                             text: qsTr("Start")
                             onClicked: win.startMedia()
-                            Material.roundedScale: Math.min(4, theme.radius)
                         }
                     }
                 }

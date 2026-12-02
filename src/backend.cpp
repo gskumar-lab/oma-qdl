@@ -40,6 +40,7 @@ QString Backend::scriptPath() const {
     // Installed location first, then the source tree next to a dev build.
     const QString candidates[] = {
         "/usr/share/oma-qdl/integrated-downloader.sh",
+        "/usr/local/share/oma-qdl/integrated-downloader.sh",
         QCoreApplication::applicationDirPath() + "/../data/integrated-downloader.sh",
         QCoreApplication::applicationDirPath() + "/../../data/integrated-downloader.sh"
     };
