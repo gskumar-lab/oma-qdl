@@ -79,7 +79,7 @@ cd simple-download-manager
 `./bin/install` automatically installs missing Qt 6 development/QML packages
 (`g++`, `make`, `qmake6`, `qt6-base-dev`, `qt6-declarative-dev`,
 `qml6-module-qtquick`, `qml6-module-qtquick-window`, `qml6-module-qtquick-controls`,
-`qml6-module-qtquick-layouts`, `qml6-module-qtquick-templates`,
+`qml6-module-qtquick-dialogs`, `qml6-module-qtquick-layouts`, `qml6-module-qtquick-templates`,
 `qml6-module-qtqml-models`, `qml6-module-qtqml-workerscript`, `libxkbcommon-dev`),
 runtime tools (`aria2`, `fzf`, `curl`, `jq`, `ffmpeg`, `libnotify-bin`, `nodejs`),
 and the latest official `yt-dlp` release binary to `/usr/local/bin/yt-dlp`
@@ -98,7 +98,7 @@ sudo apt-get update
 sudo apt-get install -y \
   git g++ make qmake6 qt6-base-dev qt6-declarative-dev \
   qml6-module-qtquick qml6-module-qtquick-window \
-  qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+  qml6-module-qtquick-controls qml6-module-qtquick-dialogs qml6-module-qtquick-layouts \
   qml6-module-qtquick-templates qml6-module-qtqml-models \
   qml6-module-qtqml-workerscript libxkbcommon-dev \
   aria2 fzf curl jq ffmpeg libnotify-bin nodejs

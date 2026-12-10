@@ -947,16 +947,31 @@ esac
         QObject *root = engine.rootObjects().first();
 
         auto *urlField = itemNamed(content, "urlField");
+        auto *browseButton = itemNamed(content, "browseTorrentButton");
         auto *pasteButton = itemNamed(content, "pasteButton");
         auto *addButton = itemNamed(content, "addButton");
+        auto *torrentDialog = root->findChild<QObject *>("torrentFileDialog");
         QVERIFY(urlField);
+        QVERIFY(browseButton);
         QVERIFY(pasteButton);
         QVERIFY(addButton);
+        QVERIFY(torrentDialog);
 
-        // The paste button is drawn inside the URL field.
+        // Both browse (+) and paste buttons are drawn cleanly inside the URL field.
         const QRectF fieldRect(urlField->mapToScene(QPointF(0, 0)), urlField->size());
+        const QRectF browseRect(browseButton->mapToScene(QPointF(0, 0)), browseButton->size());
         const QRectF pasteRect(pasteButton->mapToScene(QPointF(0, 0)), pasteButton->size());
+        QVERIFY(fieldRect.contains(browseRect));
         QVERIFY(fieldRect.contains(pasteRect));
+        QVERIFY(!browseRect.intersects(pasteRect));
+
+        // Selecting a .torrent file from the file browser populates the URL box.
+        const QString torrentPath = dir.filePath("example.torrent");
+        QVERIFY(write(torrentPath, "d8:announce0:e"));
+        torrentDialog->setProperty("selectedFile", QUrl::fromLocalFile(torrentPath));
+        QVERIFY(QMetaObject::invokeMethod(torrentDialog, "accepted"));
+        QCOMPARE(urlField->property("text").toString(), torrentPath);
+        urlField->setProperty("text", "");
 
         // The paste button fills the field from the clipboard.
         QGuiApplication::clipboard()->setText("https://example.org/pasted.iso");

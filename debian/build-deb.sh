@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Helper to build a Debian package (.deb) directly
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PKG_VER="1.3.0"
+PKG_VER="1.3.1"
 ARCH=$(dpkg --print-architecture 2>/dev/null || uname -m)
 if [ "$ARCH" = "x86_64" ]; then ARCH="amd64"; fi
 
@@ -34,7 +34,7 @@ Section: net
 Priority: optional
 Architecture: ${ARCH}
 Maintainer: SanthoshKumar G <gskumar25792@gmail.com>
-Depends: libc6, libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6quick6, libqt6quickcontrols2-6, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtqml-models, qml6-module-qtqml-workerscript, aria2, fzf, curl, jq, ffmpeg, libnotify-bin, nodejs
+Depends: libc6, libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6quick6, libqt6quickcontrols2-6, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-controls, qml6-module-qtquick-dialogs, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtqml-models, qml6-module-qtqml-workerscript, aria2, fzf, curl, jq, ffmpeg, libnotify-bin, nodejs
 Suggests: yt-dlp
 Description: Simple Download Manager desktop GUI and CLI
  A one-window Qt 6 / QML desktop download manager and JSON CLI wrapper

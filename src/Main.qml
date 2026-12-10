@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
+import QtQuick.Dialogs
 import QtQuick.Layouts
 
 ApplicationWindow {
@@ -549,6 +550,18 @@ ApplicationWindow {
 
     Component.onCompleted: win.syncAfterRefresh()
 
+    FileDialog {
+        id: torrentFileDialog
+        objectName: "torrentFileDialog"
+        title: qsTr("Select a .torrent file")
+        nameFilters: [qsTr("Torrent files (*.torrent)"), qsTr("All files (*)")]
+        onAccepted: {
+            urlField.text = backend.localFilePath(selectedFile)
+            urlField.forceActiveFocus()
+            urlField.cursorPosition = urlField.length
+        }
+    }
+
     Shortcut {
         objectName: "helpShortcut"
         sequence: "?"
@@ -710,25 +723,43 @@ ApplicationWindow {
                         id: urlField
                         objectName: "urlField"
                         anchors.fill: parent
-                        rightPadding: pasteButton.width + 16
+                        rightPadding: urlFieldButtons.width + 16
                         placeholderText: qsTr("URL or .torrent file")
                         selectByMouse: true
                         onAccepted: win.submitUrl()
                     }
-                    QdlQuietButton {
-                        id: pasteButton
-                        objectName: "pasteButton"
+                    Row {
+                        id: urlFieldButtons
                         anchors.right: parent.right
                         anchors.rightMargin: 4
                         anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("Paste")
-                        flat: true
-                        padding: 6
-                        font.pixelSize: fs(11)
-                        onClicked: {
-                            urlField.forceActiveFocus()
-                            urlField.cursorPosition = urlField.length
-                            urlField.paste()
+                        spacing: 2
+
+                        QdlQuietButton {
+                            id: browseTorrentButton
+                            objectName: "browseTorrentButton"
+                            text: "+"
+                            implicitHeight: 30
+                            leftPadding: 9
+                            rightPadding: 9
+                            labelSize: 16
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Browse for .torrent file")
+                            onClicked: torrentFileDialog.open()
+                        }
+                        QdlQuietButton {
+                            id: pasteButton
+                            objectName: "pasteButton"
+                            text: qsTr("Paste")
+                            implicitHeight: 30
+                            leftPadding: 8
+                            rightPadding: 8
+                            labelSize: 11
+                            onClicked: {
+                                urlField.forceActiveFocus()
+                                urlField.cursorPosition = urlField.length
+                                urlField.paste()
+                            }
                         }
                     }
                 }

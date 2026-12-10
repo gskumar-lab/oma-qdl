@@ -1,3 +1,10 @@
+simple-download-manager (1.3.1-1) unstable; urgency=medium
+
+  * Add + button inside the URL input box to browse and select a .torrent file.
+  * Add qml6-module-qtquick-dialogs dependency for Debian/Ubuntu packaging.
+
+ -- SanthoshKumar G <gskumar25792@gmail.com>  Thu, 10 Dec 2026 13:32:00 +0530
+
 simple-download-manager (1.3.0-1) unstable; urgency=medium
 
   * Rebrand project to Simple Download Manager (simple-download-manager).

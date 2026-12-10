@@ -3,6 +3,7 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QObject>
+#include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -66,6 +67,7 @@ public:
     Q_INVOKABLE void openHistory(const QVariantMap &item);
     Q_INVOKABLE void copyHistory(const QVariantMap &item);
     Q_INVOKABLE void copyText(const QString &text);
+    Q_INVOKABLE QString localFilePath(const QUrl &url) const;
 
 signals:
     void activeChanged();

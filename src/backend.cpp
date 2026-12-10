@@ -618,6 +618,10 @@ void Backend::copyText(const QString &text) {
     setStatus(tr("Copied to clipboard"));
 }
 
+QString Backend::localFilePath(const QUrl &url) const {
+    return url.isLocalFile() ? url.toLocalFile() : url.toString();
+}
+
 void Backend::openCompleted(const QVariantMap &item) {
     const QString path = resolveCompletedPath(item);
     if (path.isEmpty()) {

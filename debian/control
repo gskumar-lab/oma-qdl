@@ -7,7 +7,7 @@ Standards-Version: 4.6.2
 
 Package: simple-download-manager
 Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtqml-models, qml6-module-qtqml-workerscript, aria2, fzf, curl, jq, ffmpeg, libnotify-bin, nodejs
+Depends: ${shlibs:Depends}, ${misc:Depends}, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-controls, qml6-module-qtquick-dialogs, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtqml-models, qml6-module-qtqml-workerscript, aria2, fzf, curl, jq, ffmpeg, libnotify-bin, nodejs
 Suggests: yt-dlp
 Description: Simple Download Manager desktop GUI and CLI
  A one-window Qt 6 / QML desktop download manager and JSON CLI wrapper
