@@ -1,5 +1,5 @@
 Name:           simple-download-manager
-Version:        1.3.1
+Version:        1.3.2
 Release:        1%{?dist}
 Summary:        A simple desktop download manager for aria2, torrents, and yt-dlp
 
@@ -52,6 +52,10 @@ install -Dm644 pkgbuild/%{name}.svg %{buildroot}%{_datadir}/icons/hicolor/scalab
 %{_datadir}/icons/hicolor/scalable/apps/%{name}.svg
 
 %changelog
+* Thu Dec 10 2026 SanthoshKumar G <gskumar25792@gmail.com> - 1.3.2-1
+- Align footer boxes and controls consistently across window and text sizes
+- Add automated QML footer box alignment tests
+
 * Thu Dec 10 2026 SanthoshKumar G <gskumar25792@gmail.com> - 1.3.1-1
 - Add + button inside the URL input box to browse and select a .torrent file
 

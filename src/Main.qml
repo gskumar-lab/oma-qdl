@@ -1454,9 +1454,11 @@ ApplicationWindow {
             // on top, speed controls below. All speed controls stay left-aligned
             // so the custom field and presets read as one compact row.
             Rectangle {
+                id: bottomBar
                 objectName: "bottomBar"
+                readonly property int controlHeight: Math.max(32, fs(26))
                 Layout.fillWidth: true
-                implicitHeight: 78
+                implicitHeight: bottomBarLayout.implicitHeight + 20
                 radius: Math.min(6, theme.radius)
                 color: win.deepColor
                 border.width: 1
@@ -1464,15 +1466,18 @@ ApplicationWindow {
                                       win.foregroundColor.b, 0.08)
 
                 ColumnLayout {
+                    id: bottomBarLayout
                     anchors.fill: parent
-                    anchors.margins: 8
-                    spacing: 4
+                    anchors.margins: 10
+                    spacing: 8
 
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 8
 
                         Rectangle {
+                            objectName: "statusDot"
+                            Layout.alignment: Qt.AlignVCenter
                             width: 7
                             height: 7
                             radius: 3
@@ -1484,6 +1489,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             Layout.preferredWidth: 0
+                            Layout.alignment: Qt.AlignVCenter
                             text: win.completionMessage
                                   ? qsTr("Completed: %1").arg(win.logName(win.completionMessage))
                                   : backend.status
@@ -1493,6 +1499,7 @@ ApplicationWindow {
                             font.pixelSize: fs(12)
                         }
                         BusyIndicator {
+                            Layout.alignment: Qt.AlignVCenter
                             running: backend.busy
                             visible: backend.busy
                             implicitWidth: 22
@@ -1500,14 +1507,17 @@ ApplicationWindow {
                         }
                         Label {
                             objectName: "textSizeLabel"
+                            Layout.alignment: Qt.AlignVCenter
                             text: qsTr("Text size")
                             color: win.mutedColor
-                            font.pixelSize: fs(11)
+                            font.pixelSize: fs(12)
                         }
                         QdlCombo {
                             id: textSizeCombo
                             objectName: "textSizeCombo"
-                            Layout.preferredWidth: 190
+                            Layout.alignment: Qt.AlignVCenter
+                            Layout.preferredWidth: Math.max(150, Math.round(162 * win.textScale))
+                            implicitHeight: bottomBar.controlHeight
                             model: [
                                 { label: qsTr("Small (12)"), value: 12 },
                                 { label: qsTr("Default (14)"), value: 14 },
@@ -1536,7 +1546,10 @@ ApplicationWindow {
                         CheckBox {
                             id: themeFollowCheck
                             objectName: "themeFollowCheck"
-                            implicitHeight: 30
+                            Layout.alignment: Qt.AlignVCenter
+                            implicitHeight: bottomBar.controlHeight
+                            topPadding: 0
+                            bottomPadding: 0
                             font.pixelSize: fs(12)
                             text: qsTr("Follow Omarchy")
                             checked: theme.followOmarchy
@@ -1546,7 +1559,8 @@ ApplicationWindow {
                         }
                         QdlQuietButton {
                             objectName: "helpButton"
-                            implicitHeight: 30
+                            Layout.alignment: Qt.AlignVCenter
+                            implicitHeight: bottomBar.controlHeight
                             labelSize: 14
                             leftPadding: 10
                             rightPadding: 10
@@ -1562,6 +1576,8 @@ ApplicationWindow {
                         spacing: 8
 
                         Label {
+                            objectName: "limitLabel"
+                            Layout.alignment: Qt.AlignVCenter
                             text: qsTr("Speed limit")
                             color: win.mutedColor
                             font.pixelSize: fs(12)
@@ -1569,8 +1585,9 @@ ApplicationWindow {
                         QdlField {
                             id: limitField
                             objectName: "limitField"
+                            Layout.alignment: Qt.AlignVCenter
                             implicitWidth: 84
-                            implicitHeight: 32
+                            implicitHeight: bottomBar.controlHeight
                             font.pixelSize: fs(13)
                             // Assign once instead of binding so live refreshes
                             // cannot replace the value while it is being edited.
@@ -1586,7 +1603,8 @@ ApplicationWindow {
                         }
                         QdlQuietButton {
                             objectName: "applyLimitButton"
-                            implicitHeight: 30
+                            Layout.alignment: Qt.AlignVCenter
+                            implicitHeight: bottomBar.controlHeight
                             labelSize: 12
                             text: qsTr("Apply")
                             enabled: limitField.text.trim().length > 0
@@ -1595,9 +1613,11 @@ ApplicationWindow {
                             ToolTip.text: qsTr("Apply speed limit (Enter)")
                         }
                         Item {
+                            objectName: "presetLimitBox"
+                            Layout.alignment: Qt.AlignVCenter
                             Layout.leftMargin: 4
-                            Layout.preferredWidth: presetRow.implicitWidth + 8
-                            Layout.preferredHeight: 30
+                            Layout.preferredWidth: presetRow.implicitWidth + 4
+                            Layout.preferredHeight: bottomBar.controlHeight
 
                             Rectangle {
                                 anchors.fill: parent
@@ -1611,11 +1631,12 @@ ApplicationWindow {
                             RowLayout {
                                 id: presetRow
                                 anchors.centerIn: parent
-                                spacing: 0
+                                spacing: 2
 
                                 QdlQuietButton {
                                     objectName: "presetLimitUnlimited"
-                                    implicitHeight: 28
+                                    Layout.alignment: Qt.AlignVCenter
+                                    implicitHeight: bottomBar.controlHeight - 4
                                     labelSize: 11
                                     leftPadding: 10
                                     rightPadding: 10
@@ -1627,7 +1648,8 @@ ApplicationWindow {
                                 }
                                 QdlQuietButton {
                                     objectName: "presetLimit1M"
-                                    implicitHeight: 28
+                                    Layout.alignment: Qt.AlignVCenter
+                                    implicitHeight: bottomBar.controlHeight - 4
                                     labelSize: 11
                                     leftPadding: 10
                                     rightPadding: 10
@@ -1637,7 +1659,8 @@ ApplicationWindow {
                                 }
                                 QdlQuietButton {
                                     objectName: "presetLimit2M"
-                                    implicitHeight: 28
+                                    Layout.alignment: Qt.AlignVCenter
+                                    implicitHeight: bottomBar.controlHeight - 4
                                     labelSize: 11
                                     leftPadding: 10
                                     rightPadding: 10
@@ -1647,7 +1670,8 @@ ApplicationWindow {
                                 }
                                 QdlQuietButton {
                                     objectName: "presetLimit5M"
-                                    implicitHeight: 28
+                                    Layout.alignment: Qt.AlignVCenter
+                                    implicitHeight: bottomBar.controlHeight - 4
                                     labelSize: 11
                                     leftPadding: 10
                                     rightPadding: 10

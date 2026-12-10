@@ -13,6 +13,7 @@ TextField {
     rightPadding: 10
     topPadding: 0
     bottomPadding: 0
+    verticalAlignment: TextInput.AlignVCenter
     color: control.fieldForeground
     placeholderTextColor: theme.muted
     selectionColor: control.fieldAccent

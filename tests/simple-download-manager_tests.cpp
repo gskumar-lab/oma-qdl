@@ -1164,6 +1164,111 @@ esac
         qunsetenv("SDM_SCRIPT");
     }
 
+    void qmlFooterBoxAlignment()
+    {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        QVERIFY(write(script, QByteArray("#!/bin/sh\n"
+                                         "echo '{\"ok\":true,\"data\":{\"active\":[],\"queue\":[],\"limit\":\"2M\",\"history\":[],\"completed\":[]}}'\n")));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("SDM_SCRIPT", script.toUtf8());
+
+        Translator translator("/nonexistent", QDir::currentPath() + "/../../src/i18n");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl::fromLocalFile(QFileInfo("../../src/Main.qml").absoluteFilePath()));
+        QVERIFY2(!engine.rootObjects().isEmpty(), "Main.qml failed to load");
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+
+        auto sceneRect = [](QQuickItem *item) {
+            return QRectF(item->mapToScene(QPointF(0, 0)), item->size());
+        };
+        auto checkAlignment = [&](int width, int height, int textSize) {
+            theme.setTextSize(textSize);
+            window->setWidth(width);
+            window->setHeight(height);
+            window->show();
+            QTest::qWait(150);
+            window->grabWindow();
+
+            QQuickItem *content = window->contentItem();
+            QVERIFY(content);
+
+            auto *bottomBar = itemNamed(content, "bottomBar");
+            auto *statusDot = itemNamed(content, "statusDot");
+            auto *statusLabel = itemNamed(content, "statusLabel");
+            auto *textSizeLabel = itemNamed(content, "textSizeLabel");
+            auto *textSizeCombo = itemNamed(content, "textSizeCombo");
+            auto *themeFollowCheck = itemNamed(content, "themeFollowCheck");
+            auto *helpButton = itemNamed(content, "helpButton");
+            auto *limitLabel = itemNamed(content, "limitLabel");
+            auto *limitField = itemNamed(content, "limitField");
+            auto *applyLimitButton = itemNamed(content, "applyLimitButton");
+            auto *presetBox = itemNamed(content, "presetLimitBox");
+            auto *presetUnlimited = itemNamed(content, "presetLimitUnlimited");
+            auto *preset1M = itemNamed(content, "presetLimit1M");
+            auto *preset2M = itemNamed(content, "presetLimit2M");
+            auto *preset5M = itemNamed(content, "presetLimit5M");
+
+            const QList<QQuickItem *> row1 = {statusDot, statusLabel, textSizeLabel, textSizeCombo, themeFollowCheck, helpButton};
+            const QList<QQuickItem *> row2 = {limitLabel, limitField, applyLimitButton, presetBox};
+            const QList<QQuickItem *> presets = {presetUnlimited, preset1M, preset2M, preset5M};
+
+            QVERIFY(bottomBar);
+            const QRectF barRect = sceneRect(bottomBar);
+            for (QQuickItem *item : row1 + row2 + presets) {
+                QVERIFY(item);
+                QVERIFY2(barRect.contains(sceneRect(item)),
+                         qPrintable(QString("Item %1 overflows bottomBar").arg(item->objectName())));
+            }
+
+            // Equal-height footer boxes across both rows.
+            QCOMPARE(textSizeCombo->height(), limitField->height());
+            QCOMPARE(helpButton->height(), textSizeCombo->height());
+            QCOMPARE(applyLimitButton->height(), limitField->height());
+            QCOMPARE(presetBox->height(), limitField->height());
+
+            // Row 1 items align vertically on center and stay ordered left-to-right without overlap.
+            const qreal row1Center = sceneRect(textSizeCombo).center().y();
+            for (int i = 0; i < row1.size(); ++i) {
+                const QRectF r = sceneRect(row1[i]);
+                QVERIFY(qAbs(r.center().y() - row1Center) <= 1.5);
+                if (i > 0)
+                    QVERIFY(sceneRect(row1[i - 1]).right() <= r.left() + 0.5);
+            }
+
+            // Row 2 items align vertically on center, stay below row 1, and do not overlap.
+            const qreal row2Center = sceneRect(limitField).center().y();
+            for (int i = 0; i < row2.size(); ++i) {
+                const QRectF r = sceneRect(row2[i]);
+                QVERIFY(qAbs(r.center().y() - row2Center) <= 1.5);
+                QVERIFY(sceneRect(textSizeCombo).bottom() < r.top());
+                if (i > 0)
+                    QVERIFY(sceneRect(row2[i - 1]).right() <= r.left() + 0.5);
+            }
+
+            // Preset buttons are centered inside presetBox without overlapping each other.
+            const QRectF boxRect = sceneRect(presetBox);
+            for (int i = 0; i < presets.size(); ++i) {
+                const QRectF r = sceneRect(presets[i]);
+                QVERIFY(boxRect.contains(r));
+                QVERIFY(qAbs(r.center().y() - boxRect.center().y()) <= 1.0);
+                if (i > 0)
+                    QVERIFY(sceneRect(presets[i - 1]).right() <= r.left() + 0.5);
+            }
+        };
+
+        checkAlignment(960, 680, 14);
+        checkAlignment(720, 520, 18);
+
+        qunsetenv("SDM_SCRIPT");
+    }
+
     void themeFallsBack()
     {
         QTemporaryDir dir;
