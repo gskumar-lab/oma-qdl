@@ -1,5 +1,5 @@
 Name:           simple-download-manager
-Version:        1.2.8
+Version:        1.3.0
 Release:        1%{?dist}
 Summary:        A simple desktop download manager for aria2, torrents, and yt-dlp
 
@@ -52,6 +52,9 @@ install -Dm644 pkgbuild/%{name}.svg %{buildroot}%{_datadir}/icons/hicolor/scalab
 %{_datadir}/icons/hicolor/scalable/apps/%{name}.svg
 
 %changelog
+* Thu Dec 10 2026 SanthoshKumar G <gskumar25792@gmail.com> - 1.3.0-1
+- Rebrand project to Simple Download Manager (simple-download-manager)
+
 * Wed Dec 02 2026 SanthoshKumar G <gskumar25792@gmail.com> - 1.2.8-1
 - Auto-install official yt-dlp binary and nodejs runtime on non-Arch distros, replacing outdated copies
 - Switch yt-dlp to Suggests in Debian/RPM packaging

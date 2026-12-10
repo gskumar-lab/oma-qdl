@@ -1,3 +1,10 @@
+simple-download-manager (1.3.0-1) unstable; urgency=medium
+
+  * Rebrand project to Simple Download Manager (simple-download-manager).
+  * Rename binary, desktop entry, icon, packaging, CLI, and documentation while preserving optional Omarchy live theming and $XDG_DATA_HOME/qdl state.
+
+ -- SanthoshKumar G <gskumar25792@gmail.com>  Thu, 10 Dec 2026 13:23:19 +0530
+
 simple-download-manager (1.2.8-1) unstable; urgency=medium
 
   * Auto-install official yt-dlp binary and nodejs runtime on non-Arch distros, replacing outdated APT/PATH copies.
