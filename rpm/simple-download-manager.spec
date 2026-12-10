@@ -1,10 +1,10 @@
-Name:           oma-qdl
+Name:           simple-download-manager
 Version:        1.2.8
 Release:        1%{?dist}
-Summary:        A small desktop window for the Quick Downloader script
+Summary:        A simple desktop download manager for aria2, torrents, and yt-dlp
 
 License:        MIT
-URL:            https://github.com/gskumar-lab/oma-qdl
+URL:            https://github.com/gskumar-lab/simple-download-manager
 Source0:        %{name}-%{version}.tar.gz
 
 BuildRequires:  gcc-c++
@@ -24,9 +24,8 @@ Suggests:       yt-dlp
 Recommends:     ffmpeg
 
 %description
-A one-window Qt 6 / QML desktop app and JSON CLI wrapper for the Quick
-Downloader script supporting HTTP(S), FTP, magnet, .torrent, and yt-dlp
-media downloads.
+A one-window Qt 6 / QML desktop download manager and JSON CLI wrapper
+supporting HTTP(S), FTP, magnet, .torrent, and yt-dlp media downloads.
 
 %prep
 %setup -q
@@ -34,7 +33,7 @@ media downloads.
 %build
 mkdir -p build
 cd build
-qmake6 ../oma-qdl.pro PREFIX=%{_prefix}
+qmake6 ../simple-download-manager.pro PREFIX=%{_prefix}
 %make_build
 
 %install

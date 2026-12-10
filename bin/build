@@ -28,7 +28,7 @@ cd "$BUILD_DIR"
 # Clear cached stash so newly installed Qt 6 modules are always detected cleanly
 rm -f "$BUILD_DIR/.qmake.stash"
 
-"$QMAKE_BIN" "$PROJECT_DIR/oma-qdl.pro"
+"$QMAKE_BIN" "$PROJECT_DIR/simple-download-manager.pro"
 make -j"$(nproc)"
 
-echo "Built $BUILD_DIR/oma-qdl"
+echo "Built $BUILD_DIR/simple-download-manager"

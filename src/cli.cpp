@@ -35,7 +35,7 @@ int runCli(Backend &backend, const QStringList &arguments) {
     QStringList args = arguments;
     args.removeAll("--json");
     if (args.isEmpty())
-        return fail("Missing command. Try 'oma-qdl open' for the window.");
+        return fail("Missing command. Try 'simple-download-manager open' for the window.");
 
     const QString command = args.takeFirst();
 
@@ -44,7 +44,7 @@ int runCli(Backend &backend, const QStringList &arguments) {
         if (contents.isEmpty())
             return fail("The bundled agent skill is missing");
 
-        const QString directory = QDir::homePath() + "/.agents/skills/oma-qdl";
+        const QString directory = QDir::homePath() + "/.agents/skills/simple-download-manager";
         if (!QDir().mkpath(directory))
             return fail("Could not create " + directory);
 

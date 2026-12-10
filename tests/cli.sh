@@ -2,7 +2,7 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-BIN="$ROOT/build/oma-qdl"
+BIN="$ROOT/build/simple-download-manager"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -24,7 +24,7 @@ esac
 EOF
 chmod +x "$TMP/downloader.sh"
 
-export OMA_QDL_SCRIPT="$TMP/downloader.sh"
+export SDM_SCRIPT="$TMP/downloader.sh"
 URL='https://example.org/watch?v=1'
 
 "$BIN" formats "$URL" --playlist | jq -e '.ok == true and ((.data | length) == 2)' > /dev/null
@@ -164,7 +164,7 @@ while [ "$i" -lt 50 ] && ! grep -q 'My Video.mp4' "$TMP/data/qdl/completed.log" 
 done
 grep -q '| My Video.mp4$' "$TMP/data/qdl/completed.log"
 grep -q 'Download Complete My Video.mp4' "$TMP/notifications.txt"
-grep -q 'x-canonical-private-synchronous:oma-qdl-complete' "$TMP/notifications.txt"
+grep -q 'x-canonical-private-synchronous:simple-download-manager-complete' "$TMP/notifications.txt"
 
 # Completed entries expose the destination path recorded at completion time.
 COMPLETED=$(XDG_DATA_HOME="$TMP/data" \

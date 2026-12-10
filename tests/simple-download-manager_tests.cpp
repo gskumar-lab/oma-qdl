@@ -20,7 +20,7 @@
 #include "theme.h"
 #include "translator.h"
 
-class OmaQdlTests : public QObject {
+class SimpleDownloadManagerTests : public QObject {
     Q_OBJECT
 
     static void collectItems(QQuickItem *item, const QString &name, QList<QQuickItem *> *out)
@@ -76,7 +76,7 @@ esac
 )sh";
         QVERIFY(write(script, body.toUtf8()));
         QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+        qputenv("SDM_SCRIPT", script.toUtf8());
 
         Backend backend;
         QTRY_COMPARE(backend.active().size(), 1);
@@ -92,7 +92,7 @@ esac
 
         backend.add("https://example.com/file.iso");
         QCOMPARE(backend.status(), QString("Download queued"));
-        qunsetenv("OMA_QDL_SCRIPT");
+        qunsetenv("SDM_SCRIPT");
     }
 
     void backendRefreshesWithOneSnapshot()
@@ -111,7 +111,7 @@ esac
 )sh";
         QVERIFY(write(script, body.toUtf8()));
         QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+        qputenv("SDM_SCRIPT", script.toUtf8());
 
         Backend backend;
         QTRY_COMPARE(backend.active().size(), 1);
@@ -130,7 +130,7 @@ esac
         QVERIFY(file.open(QIODevice::ReadOnly));
         const QStringList lines = QString::fromUtf8(file.readAll()).split('\n', Qt::SkipEmptyParts);
         QCOMPARE(lines, QStringList({"--json snapshot", "--json snapshot"}));
-        qunsetenv("OMA_QDL_SCRIPT");
+        qunsetenv("SDM_SCRIPT");
     }
 
     void backendShowsErrorsInTheWindow()
@@ -147,12 +147,12 @@ esac
 )sh";
         QVERIFY(write(script, body.toUtf8()));
         QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+        qputenv("SDM_SCRIPT", script.toUtf8());
 
         Backend backend;
         backend.pause("GID1");
         QCOMPARE(backend.status(), QString("Error: boom"));
-        qunsetenv("OMA_QDL_SCRIPT");
+        qunsetenv("SDM_SCRIPT");
     }
 
     void backendFetchesFormatsAndMediaOptions()
@@ -170,7 +170,7 @@ esac
 )sh";
         QVERIFY(write(script, body.toUtf8()));
         QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+        qputenv("SDM_SCRIPT", script.toUtf8());
 
         Backend backend;
         const QString url = "https://example.org/watch?v=1";
@@ -192,7 +192,7 @@ esac
         const QStringList args = QString::fromUtf8(file.readAll()).trimmed().split('\n');
         QCOMPARE(args, QStringList({"--json", "media_options", url, "true", "248", "140",
                                     "true", "true", "false", "~/Movies"}));
-        qunsetenv("OMA_QDL_SCRIPT");
+        qunsetenv("SDM_SCRIPT");
     }
 
     void backendIgnoresSupersededFormatRequests()
@@ -215,7 +215,7 @@ esac
 )sh";
         QVERIFY(write(script, body.toUtf8()));
         QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+        qputenv("SDM_SCRIPT", script.toUtf8());
 
         Backend backend;
         QSignalSpy ready(&backend, &Backend::formatsReady);
@@ -232,7 +232,7 @@ esac
         const QVariantList formats = ready.takeFirst().at(0).value<QVariantList>();
         QCOMPARE(formats.size(), 1);
         QCOMPARE(formats.first().toMap().value("id").toString(), QString("fast"));
-        qunsetenv("OMA_QDL_SCRIPT");
+        qunsetenv("SDM_SCRIPT");
     }
 
     void backendSupportsBatchManagement()
@@ -252,7 +252,7 @@ esac
 )sh";
         QVERIFY(write(script, body.toUtf8()));
         QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+        qputenv("SDM_SCRIPT", script.toUtf8());
 
         Backend backend;
         backend.pauseMany({"GID1", "GID2"});
@@ -280,7 +280,7 @@ esac
             "--json history_clear h2",
             "--json completed_clear c1"
         }));
-        qunsetenv("OMA_QDL_SCRIPT");
+        qunsetenv("SDM_SCRIPT");
     }
 
     void backendAnnouncesNewCompletedEntries()
@@ -300,7 +300,7 @@ esac
                    "esac\n");
         file.close();
         QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+        qputenv("SDM_SCRIPT", script.toUtf8());
 
         Backend backend;
         // Let the first snapshot establish the baseline before a new entry appears.
@@ -310,7 +310,7 @@ esac
         backend.refresh();
         QTRY_COMPARE(finished.count(), 1);
         QCOMPARE(finished.takeFirst().at(0).toString(), QString("new item"));
-        qunsetenv("OMA_QDL_SCRIPT");
+        qunsetenv("SDM_SCRIPT");
     }
 
     void backendFindsCompletedFilesByName()
@@ -319,20 +319,20 @@ esac
         const QString script = dir.filePath("downloader.sh");
         QVERIFY(write(script, "#!/bin/sh\necho '{\"ok\":true,\"data\":{\"active\":[],\"queue\":[],\"limit\":\"0\",\"history\":[],\"completed\":[]}}'\n"));
         QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+        qputenv("SDM_SCRIPT", script.toUtf8());
 
         // The recorded path is missing, so the lookup searches the folders it
         // knows about, including a subfolder of the chosen destination.
         const QString root = dir.filePath("Downloads");
         QVERIFY(QDir().mkpath(root + "/Shows"));
         QVERIFY(write(root + "/Shows/Episode 1.mkv", "video"));
-        qputenv("OMA_QDL_SEARCH_DIRS", root.toUtf8());
+        qputenv("SDM_SEARCH_DIRS", root.toUtf8());
 
         const QString log = dir.filePath("opens.txt");
         const QString opener = dir.filePath("opener.sh");
         QVERIFY(write(opener, "#!/bin/sh\nprintf '%s\\n' \"$1\" >> \"" + log.toUtf8() + "\"\n"));
         QVERIFY(QFile::setPermissions(opener, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        qputenv("OMA_QDL_OPEN", opener.toUtf8());
+        qputenv("SDM_OPEN", opener.toUtf8());
 
         Backend backend;
         const QVariantMap item{{"text", QString("2026-11-18 12:00:00 | Episode 1.mkv (+ 2 more)")}};
@@ -359,9 +359,9 @@ esac
         backend.copyCompleted({{"text", QString("2026-11-18 12:00:00 | nowhere.iso")}});
         QCOMPARE(QGuiApplication::clipboard()->text(), QString("nowhere.iso"));
 
-        qunsetenv("OMA_QDL_OPEN");
-        qunsetenv("OMA_QDL_SEARCH_DIRS");
-        qunsetenv("OMA_QDL_SCRIPT");
+        qunsetenv("SDM_OPEN");
+        qunsetenv("SDM_SEARCH_DIRS");
+        qunsetenv("SDM_SCRIPT");
     }
 
     void qmlDelegatesShowBackendData()
@@ -380,7 +380,7 @@ esac
 )sh";
         QVERIFY(write(script, body.toUtf8()));
         QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+        qputenv("SDM_SCRIPT", script.toUtf8());
 
         Translator translator("/nonexistent", QDir::currentPath() + "/../../src/i18n");
         Theme theme(dir.path());
@@ -457,7 +457,7 @@ esac
         QVERIFY2(!completedTexts.isEmpty(), "No completed delegate rendered");
         QVERIFY(completedTexts.first().contains("a completed download"));
 
-        qunsetenv("OMA_QDL_SCRIPT");
+        qunsetenv("SDM_SCRIPT");
     }
 
     void qmlActionsDriveEveryQueue()
@@ -503,7 +503,7 @@ esac
         const QString opener = dir.filePath("opener.sh");
         QVERIFY(write(opener, "#!/bin/sh\nprintf '%s\\n' \"$1\" >> \"" + dir.filePath("opens.txt").toUtf8() + "\"\n"));
         QVERIFY(QFile::setPermissions(opener, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        qputenv("OMA_QDL_OPEN", opener.toUtf8());
+        qputenv("SDM_OPEN", opener.toUtf8());
 
         QString body =
             "#!/bin/sh\n"
@@ -519,7 +519,7 @@ esac
         body.replace("@DATA@", dir.path());
         QVERIFY(write(script, body.toUtf8()));
         QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+        qputenv("SDM_SCRIPT", script.toUtf8());
 
         Translator translator("/nonexistent", QDir::currentPath() + "/../../src/i18n");
         Theme theme(dir.path());
@@ -890,8 +890,8 @@ esac
         QCOMPARE(theme.accent(), QString("#112233"));
         QCOMPARE(themeCheck->property("checked").toBool(), true);
 
-        qunsetenv("OMA_QDL_OPEN");
-        qunsetenv("OMA_QDL_SCRIPT");
+        qunsetenv("SDM_OPEN");
+        qunsetenv("SDM_SCRIPT");
     }
 
     void qmlMediaFormatsAndPaste()
@@ -923,7 +923,7 @@ esac
         body.replace("@DATA@", dir.path());
         QVERIFY(write(script, body.toUtf8()));
         QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+        qputenv("SDM_SCRIPT", script.toUtf8());
 
         Translator translator("/nonexistent", QDir::currentPath() + "/../../src/i18n");
         Theme theme(dir.path());
@@ -1021,7 +1021,7 @@ esac
         click(start);
         QCOMPARE(urlField->property("text").toString(), QString());
 
-        qunsetenv("OMA_QDL_SCRIPT");
+        qunsetenv("SDM_SCRIPT");
     }
 
     void qmlTypingKeepsShortcutKeysInTheField()
@@ -1039,7 +1039,7 @@ esac
             "esac\n";
         QVERIFY(write(script, body.toUtf8()));
         QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+        qputenv("SDM_SCRIPT", script.toUtf8());
 
         Translator translator("/nonexistent", QDir::currentPath() + "/../../src/i18n");
         Theme theme(dir.path());
@@ -1111,7 +1111,7 @@ esac
         QTest::qWait(50);
         QCOMPARE(root->property("shownActive").toList().size(), 1);
 
-        qunsetenv("OMA_QDL_SCRIPT");
+        qunsetenv("SDM_SCRIPT");
     }
 
     void qmlTextSizeShortcuts()
@@ -1121,7 +1121,7 @@ esac
         QVERIFY(write(script, QByteArray("#!/bin/sh\n"
                                          "echo '{\"ok\":true,\"data\":{\"active\":[],\"queue\":[],\"limit\":\"0\",\"history\":[],\"completed\":[]}}'\n")));
         QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+        qputenv("SDM_SCRIPT", script.toUtf8());
 
         Translator translator("/nonexistent", QDir::currentPath() + "/../../src/i18n");
         Theme theme(dir.path());
@@ -1146,7 +1146,7 @@ esac
         QTest::qWait(50);
         QCOMPARE(theme.textSize(), 14);
 
-        qunsetenv("OMA_QDL_SCRIPT");
+        qunsetenv("SDM_SCRIPT");
     }
 
     void themeFallsBack()
@@ -1288,9 +1288,9 @@ esac
 
     void rendersReadmeScreenshot()
     {
-        const QString out = qEnvironmentVariable("OMA_QDL_SCREENSHOT_DIR");
+        const QString out = qEnvironmentVariable("SDM_SCREENSHOT_DIR");
         if (out.isEmpty())
-            QSKIP("Set OMA_QDL_SCREENSHOT_DIR to render the README screenshot");
+            QSKIP("Set SDM_SCREENSHOT_DIR to render the README screenshot");
 
         QTemporaryDir dir;
         const QString script = dir.filePath("downloader.sh");
@@ -1306,11 +1306,11 @@ esac
             "esac\n").arg(snapshot);
         QVERIFY(write(script, body.toUtf8()));
         QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+        qputenv("SDM_SCRIPT", script.toUtf8());
 
         // Defaults match the README. The overrides make it possible to inspect
         // the window at its minimum size and in a longer language.
-        const QString language = qEnvironmentVariable("OMA_QDL_SCREENSHOT_LANGUAGE");
+        const QString language = qEnvironmentVariable("SDM_SCREENSHOT_LANGUAGE");
         const QString languageFile = dir.filePath("language");
         if (!language.isEmpty())
             QVERIFY(write(languageFile, language.toUtf8() + "\n"));
@@ -1318,8 +1318,8 @@ esac
         Translator translator(languageFile, QDir::currentPath() + "/../../src/i18n");
         QCoreApplication::installTranslator(&translator);
         Theme theme(dir.path());
-        if (qEnvironmentVariableIsSet("OMA_QDL_SCREENSHOT_TEXT_SIZE"))
-            theme.setTextSize(qEnvironmentVariableIntValue("OMA_QDL_SCREENSHOT_TEXT_SIZE"));
+        if (qEnvironmentVariableIsSet("SDM_SCREENSHOT_TEXT_SIZE"))
+            theme.setTextSize(qEnvironmentVariableIntValue("SDM_SCREENSHOT_TEXT_SIZE"));
         Backend backend;
         QQmlApplicationEngine engine;
         engine.rootContext()->setContextProperty("translator", &translator);
@@ -1329,8 +1329,8 @@ esac
         QVERIFY2(!engine.rootObjects().isEmpty(), "Main.qml failed to load");
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window);
-        const int width = qEnvironmentVariableIntValue("OMA_QDL_SCREENSHOT_WIDTH");
-        const int height = qEnvironmentVariableIntValue("OMA_QDL_SCREENSHOT_HEIGHT");
+        const int width = qEnvironmentVariableIntValue("SDM_SCREENSHOT_WIDTH");
+        const int height = qEnvironmentVariableIntValue("SDM_SCREENSHOT_HEIGHT");
         window->setWidth(width > 0 ? width : 1100);
         window->setHeight(height > 0 ? height : 720);
         window->show();
@@ -1339,14 +1339,14 @@ esac
         QVERIFY(window->grabWindow().save(out + "/screenshot.png"));
 
         QCoreApplication::removeTranslator(&translator);
-        qunsetenv("OMA_QDL_SCRIPT");
+        qunsetenv("SDM_SCRIPT");
     }
 
     void rendersReadmeMediaScreenshot()
     {
-        const QString out = qEnvironmentVariable("OMA_QDL_SCREENSHOT_DIR");
+        const QString out = qEnvironmentVariable("SDM_SCREENSHOT_DIR");
         if (out.isEmpty())
-            QSKIP("Set OMA_QDL_SCREENSHOT_DIR to render the README screenshot");
+            QSKIP("Set SDM_SCREENSHOT_DIR to render the README screenshot");
 
         QTemporaryDir dir;
         const QString script = dir.filePath("downloader.sh");
@@ -1367,9 +1367,9 @@ esac
             "esac\n").arg(snapshot, formats);
         QVERIFY(write(script, body.toUtf8()));
         QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        qputenv("OMA_QDL_SCRIPT", script.toUtf8());
+        qputenv("SDM_SCRIPT", script.toUtf8());
 
-        const QString language = qEnvironmentVariable("OMA_QDL_SCREENSHOT_LANGUAGE");
+        const QString language = qEnvironmentVariable("SDM_SCREENSHOT_LANGUAGE");
         const QString languageFile = dir.filePath("language");
         if (!language.isEmpty())
             QVERIFY(write(languageFile, language.toUtf8() + "\n"));
@@ -1377,8 +1377,8 @@ esac
         Translator translator(languageFile, QDir::currentPath() + "/../../src/i18n");
         QCoreApplication::installTranslator(&translator);
         Theme theme(dir.path());
-        if (qEnvironmentVariableIsSet("OMA_QDL_SCREENSHOT_TEXT_SIZE"))
-            theme.setTextSize(qEnvironmentVariableIntValue("OMA_QDL_SCREENSHOT_TEXT_SIZE"));
+        if (qEnvironmentVariableIsSet("SDM_SCREENSHOT_TEXT_SIZE"))
+            theme.setTextSize(qEnvironmentVariableIntValue("SDM_SCREENSHOT_TEXT_SIZE"));
         Backend backend;
         QQmlApplicationEngine engine;
         engine.rootContext()->setContextProperty("translator", &translator);
@@ -1388,8 +1388,8 @@ esac
         QVERIFY2(!engine.rootObjects().isEmpty(), "Main.qml failed to load");
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window);
-        const int width = qEnvironmentVariableIntValue("OMA_QDL_SCREENSHOT_WIDTH");
-        const int height = qEnvironmentVariableIntValue("OMA_QDL_SCREENSHOT_HEIGHT");
+        const int width = qEnvironmentVariableIntValue("SDM_SCREENSHOT_WIDTH");
+        const int height = qEnvironmentVariableIntValue("SDM_SCREENSHOT_HEIGHT");
         window->setWidth(width > 0 ? width : 1100);
         window->setHeight(height > 0 ? height : 720);
         window->show();
@@ -1417,7 +1417,7 @@ esac
         QVERIFY(window->grabWindow().save(out + "/screenshot-media.png"));
 
         QCoreApplication::removeTranslator(&translator);
-        qunsetenv("OMA_QDL_SCRIPT");
+        qunsetenv("SDM_SCRIPT");
     }
 
 private:
@@ -1428,5 +1428,5 @@ private:
     }
 };
 
-QTEST_MAIN(OmaQdlTests)
-#include "oma-qdl_tests.moc"
+QTEST_MAIN(SimpleDownloadManagerTests)
+#include "simple-download-manager_tests.moc"

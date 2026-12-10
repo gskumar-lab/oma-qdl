@@ -1,13 +1,13 @@
 [Desktop Entry]
 Type=Application
-Name=oma-qdl
+Name=Simple Download Manager
 Comment=Manage downloads from the desktop
-Name[da]=oma-qdl
+Name[da]=Simple Download Manager
 Comment[da]=Administrer downloads fra skrivebordet
-Name[de]=oma-qdl
+Name[de]=Simple Download Manager
 Comment[de]=Downloads vom Desktop verwalten
-Exec=oma-qdl open
-Icon=oma-qdl
+Exec=simple-download-manager open
+Icon=simple-download-manager
 Terminal=false
 Categories=Utility;Network;
-StartupWMClass=oma-qdl
+StartupWMClass=simple-download-manager

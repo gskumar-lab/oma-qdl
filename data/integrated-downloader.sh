@@ -31,8 +31,8 @@ export FZF_DEFAULT_OPTS="${FZF_DEFAULT_OPTS:-} --height=12 --border=rounded --co
 notify() {
     local tag="$1" summary="$2" body="${3:-}"
     command -v notify-send &> /dev/null || return 0
-    notify-send --app-name=oma-qdl --icon=oma-qdl --expire-time=5000 \
-        --hint="string:x-canonical-private-synchronous:oma-qdl-$tag" \
+    notify-send --app-name=simple-download-manager --icon=simple-download-manager --expire-time=5000 \
+        --hint="string:x-canonical-private-synchronous:simple-download-manager-$tag" \
         "$summary" "$body"
 }
 
@@ -147,7 +147,7 @@ if [ "\$NUM" -gt 0 ] && [ -e "\$FILE" ]; then
     echo "\$LOG_LINE" >> "$COMPLETED_FILE"
     [ -n "\$FIRST_DEST" ] && printf '%s\t%s\n' "\$LOG_LINE" "\$FIRST_DEST" >> "$COMPLETED_PATHS_FILE"
     if command -v notify-send &> /dev/null; then
-        notify-send --app-name=oma-qdl --icon=oma-qdl --expire-time=5000 --hint="string:x-canonical-private-synchronous:oma-qdl-complete" "Download Complete" "\$LOG_NAME"
+        notify-send --app-name=simple-download-manager --icon=simple-download-manager --expire-time=5000 --hint="string:x-canonical-private-synchronous:simple-download-manager-complete" "Download Complete" "\$LOG_NAME"
     fi
 fi
 
@@ -463,7 +463,7 @@ show_incomplete_tasks() {
 }
 
 # ==========================================
-# HEADLESS API (used by oma-qdl and by agents)
+# HEADLESS API (used by simple-download-manager and by agents)
 # ==========================================
 json_fail() {
     echo "${1:-Unknown error}" >&2

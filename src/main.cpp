@@ -1,4 +1,4 @@
-// oma-qdl — a small desktop window for the Quick Downloader script.
+// simple-download-manager — a small desktop window for Simple Download Manager.
 
 #include <QCoreApplication>
 #include <QGuiApplication>
@@ -24,12 +24,12 @@ int main(int argc, char *argv[]) {
     const bool graphical = first.isEmpty() || first == "open";
 
     if (first == "-v" || first == "--version") {
-        std::fputs("oma-qdl 1.2.8\n", stdout);
+        std::fputs("simple-download-manager 1.2.8\n", stdout);
         return 0;
     }
     if (first == "-h" || first == "--help") {
         std::fputs(
-            "Usage: oma-qdl [open | COMMAND] ...\n"
+            "Usage: simple-download-manager [open | COMMAND] ...\n"
             "\n"
             "  open                    Show the window (default)\n"
             "  active | queue          List downloads as JSON\n"
@@ -61,10 +61,10 @@ int main(int argc, char *argv[]) {
     // Keep the application object alive until every QObject with Qt-owned
     // state — especially the QML engine and its shortcuts — has been destroyed.
     QGuiApplication app(argc, argv);
-    app.setApplicationName("oma-qdl");
+    app.setApplicationName("simple-download-manager");
     app.setApplicationVersion("1.2.8");
-    app.setDesktopFileName("oma-qdl");
-    app.setWindowIcon(QIcon::fromTheme("oma-qdl", QIcon(":/oma-qdl.svg")));
+    app.setDesktopFileName("simple-download-manager");
+    app.setWindowIcon(QIcon::fromTheme("simple-download-manager", QIcon(":/simple-download-manager.svg")));
     QQuickStyle::setStyle("Material");
 
     Translator translator;

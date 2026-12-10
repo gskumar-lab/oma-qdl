@@ -116,14 +116,14 @@ elif [[ "$distro" =~ ^(debian|ubuntu|linuxmint|pop|elementary|zorin|kali|neon)$ 
     "$PROJECT_DIR/debian/build-deb.sh"
     ARCH=$(dpkg --print-architecture 2>/dev/null || uname -m)
     if [ "$ARCH" = "x86_64" ]; then ARCH="amd64"; fi
-    DEB_FILE="$PROJECT_DIR/build/oma-qdl_${PKG_VER}_${ARCH}.deb"
+    DEB_FILE="$PROJECT_DIR/build/simple-download-manager_${PKG_VER}_${ARCH}.deb"
     if [ -f "$DEB_FILE" ]; then
         if command -v apt >/dev/null 2>&1; then
             sudo apt install -y --no-install-recommends --reinstall "$DEB_FILE"
         else
             sudo dpkg -i "$DEB_FILE"
         fi
-        echo "==> oma-qdl Debian package installed successfully."
+        echo "==> simple-download-manager Debian package installed successfully."
     fi
 elif [[ "$distro" =~ ^(fedora|rhel|centos|rocky|almalinux)$ || "$distro_like" =~ (fedora|rhel) || -f /etc/fedora-release || -f /etc/redhat-release ]] && command -v dnf >/dev/null 2>&1; then
     echo "==> Fedora/RHEL-based distribution detected."
@@ -163,7 +163,7 @@ elif [[ "$distro" =~ ^(fedora|rhel|centos|rocky|almalinux)$ || "$distro_like" =~
     RPM_FILE=$(find "$PROJECT_DIR/build/rpmbuild/RPMS" -name "*.rpm" 2>/dev/null | head -n 1)
     if [ -n "$RPM_FILE" ]; then
         sudo dnf install -y "$RPM_FILE"
-        echo "==> oma-qdl RPM package installed successfully."
+        echo "==> simple-download-manager RPM package installed successfully."
     fi
 elif [[ "$distro" == *"suse"* || "$distro_like" == *"suse"* || -f /etc/SuSE-release ]] && command -v zypper >/dev/null 2>&1; then
     echo "==> openSUSE/SUSE-based distribution detected."
@@ -201,21 +201,21 @@ elif [[ "$distro" == *"suse"* || "$distro_like" == *"suse"* || -f /etc/SuSE-rele
     RPM_FILE=$(find "$PROJECT_DIR/build/rpmbuild/RPMS" -name "*.rpm" 2>/dev/null | head -n 1)
     if [ -n "$RPM_FILE" ]; then
         sudo zypper install -y --allow-unsigned-rpm "$RPM_FILE"
-        echo "==> oma-qdl RPM package installed successfully."
+        echo "==> simple-download-manager RPM package installed successfully."
     fi
 else
-    echo "==> Building and installing oma-qdl directly into system (/usr/local)..."
+    echo "==> Building and installing simple-download-manager directly into system (/usr/local)..."
     "$PROJECT_DIR/bin/build"
-    sudo install -Dm755 "$PROJECT_DIR/build/oma-qdl" /usr/local/bin/oma-qdl
-    sudo install -Dm755 "$PROJECT_DIR/data/integrated-downloader.sh" /usr/local/share/oma-qdl/integrated-downloader.sh
-    sudo install -Dm644 "$PROJECT_DIR/LICENSE" /usr/local/share/licenses/oma-qdl/LICENSE
-    sudo install -Dm644 "$PROJECT_DIR/pkgbuild/oma-qdl.desktop" /usr/local/share/applications/oma-qdl.desktop
-    sudo install -Dm644 "$PROJECT_DIR/pkgbuild/oma-qdl.svg" /usr/local/share/icons/hicolor/scalable/apps/oma-qdl.svg
+    sudo install -Dm755 "$PROJECT_DIR/build/simple-download-manager" /usr/local/bin/simple-download-manager
+    sudo install -Dm755 "$PROJECT_DIR/data/integrated-downloader.sh" /usr/local/share/simple-download-manager/integrated-downloader.sh
+    sudo install -Dm644 "$PROJECT_DIR/LICENSE" /usr/local/share/licenses/simple-download-manager/LICENSE
+    sudo install -Dm644 "$PROJECT_DIR/pkgbuild/simple-download-manager.desktop" /usr/local/share/applications/simple-download-manager.desktop
+    sudo install -Dm644 "$PROJECT_DIR/pkgbuild/simple-download-manager.svg" /usr/local/share/icons/hicolor/scalable/apps/simple-download-manager.svg
     if command -v update-desktop-database >/dev/null 2>&1; then
         sudo update-desktop-database /usr/local/share/applications 2>/dev/null || true
     fi
     if command -v gtk-update-icon-cache >/dev/null 2>&1; then
         sudo gtk-update-icon-cache -f -t /usr/local/share/icons/hicolor 2>/dev/null || true
     fi
-    echo "==> oma-qdl installed successfully to /usr/local/bin/oma-qdl"
+    echo "==> simple-download-manager installed successfully to /usr/local/bin/simple-download-manager"
 fi

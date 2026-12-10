@@ -29,8 +29,8 @@ cd "$TEST_BUILD_DIR"
 
 rm -f "$TEST_BUILD_DIR/.qmake.stash"
 
-"$QMAKE_BIN" "$PROJECT_DIR/tests/oma-qdl_tests.pro"
+"$QMAKE_BIN" "$PROJECT_DIR/tests/simple-download-manager_tests.pro"
 make -j"$(nproc)"
 
-QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME="" DISPLAY= WAYLAND_DISPLAY= ./oma-qdl_tests
+QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME="" DISPLAY= WAYLAND_DISPLAY= ./simple-download-manager_tests
 sh "$PROJECT_DIR/tests/cli.sh"

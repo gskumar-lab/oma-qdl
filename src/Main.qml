@@ -10,7 +10,7 @@ ApplicationWindow {
     minimumWidth: 720
     minimumHeight: 520
     visible: true
-    title: qsTr("oma-qdl — Downloads")
+    title: qsTr("Simple Download Manager — Downloads")
     color: theme.background
 
     Material.theme: Material.Dark
@@ -665,11 +665,11 @@ ApplicationWindow {
                     color: win.accentColor
                 }
                 Label {
-                    text: "QDL"
+                    text: "Simple Download Manager"
                     color: win.foregroundColor
-                    font.pixelSize: fs(19)
+                    font.pixelSize: fs(17)
                     font.bold: true
-                    font.letterSpacing: 3
+                    font.letterSpacing: 1
                 }
                 Label {
                     text: qsTr("%n active", "", backend.active.length)

@@ -32,13 +32,24 @@ Backend::~Backend() {
     }
 }
 
+namespace {
+
+QString envOverride(const char *primary, const char *legacy) {
+    const QString value = qEnvironmentVariable(primary);
+    return value.isEmpty() ? qEnvironmentVariable(legacy) : value;
+}
+
+} // namespace
+
 QString Backend::scriptPath() const {
-    const QString fromEnvironment = qEnvironmentVariable("OMA_QDL_SCRIPT");
+    const QString fromEnvironment = envOverride("SDM_SCRIPT", "OMA_QDL_SCRIPT");
     if (!fromEnvironment.isEmpty() && QFile::exists(fromEnvironment))
         return fromEnvironment;
 
     // Installed location first, then the source tree next to a dev build.
     const QString candidates[] = {
+        "/usr/share/simple-download-manager/integrated-downloader.sh",
+        "/usr/local/share/simple-download-manager/integrated-downloader.sh",
         "/usr/share/oma-qdl/integrated-downloader.sh",
         "/usr/local/share/oma-qdl/integrated-downloader.sh",
         QCoreApplication::applicationDirPath() + "/../data/integrated-downloader.sh",
@@ -560,7 +571,7 @@ QString Backend::resolveCompletedPath(const QVariantMap &item) const {
 
     QStringList roots;
     // Tests and custom layouts can point the lookup at extra folders.
-    const QString overrides = qEnvironmentVariable("OMA_QDL_SEARCH_DIRS");
+    const QString overrides = envOverride("SDM_SEARCH_DIRS", "OMA_QDL_SEARCH_DIRS");
     if (!overrides.isEmpty())
         roots << overrides.split(QDir::listSeparator(), Qt::SkipEmptyParts);
     roots << QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)
@@ -587,7 +598,7 @@ QString Backend::resolveCompletedPath(const QVariantMap &item) const {
 }
 
 void Backend::launch(const QString &target) {
-    const QString override = qEnvironmentVariable("OMA_QDL_OPEN");
+    const QString override = envOverride("SDM_OPEN", "OMA_QDL_OPEN");
     const QString program = override.isEmpty() ? QStringLiteral("xdg-open") : override;
     if (!QProcess::startDetached(program, {target}))
         setStatus(tr("Could not open %1").arg(target));

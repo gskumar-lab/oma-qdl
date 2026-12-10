@@ -1,8 +1,8 @@
-![oma-qdl window](screenshot.png)
+![Simple Download Manager window](screenshot.png)
 
-# oma-qdl
+# Simple Download Manager
 
-A one-window Omarchy app for the Quick Downloader script. It adds HTTP(S), FTP,
+A one-window desktop download manager built with Qt 6 and QML. It adds HTTP(S), FTP,
 magnet, `.torrent`, and yt-dlp downloads, shows progress, and manages the
 incomplete queue. The C++ side owns state; the shell script does the actual
 downloading. When **Follow Omarchy** is enabled, both follow the Omarchy accent,
@@ -42,21 +42,21 @@ notification instead of stacking.
 ![Media options](screenshot-media.png)
 
 The script lives at `data/integrated-downloader.sh` in this repo and is installed
-to `/usr/share/oma-qdl/` (or `/usr/local/share/oma-qdl/`). Point `OMA_QDL_SCRIPT`
+to `/usr/share/simple-download-manager/` (or `/usr/local/share/simple-download-manager/`). Point `SDM_SCRIPT`
 at another copy when developing.
 
 ## Easy Install (All Distributions)
 
 `./bin/install` automatically detects your distribution, installs missing Qt 6
-and downloader dependencies, builds `oma-qdl`, creates the native package
+and downloader dependencies, builds `simple-download-manager`, creates the native package
 (`.pkg.tar.zst`, `.deb`, or `.rpm`), and installs the binary, script, desktop
 entry, and icon.
 
 ### 1. Arch Linux / Omarchy / Manjaro / EndeavourOS
 ```bash
 sudo pacman -S --needed git base-devel
-git clone https://github.com/gskumar-lab/oma-qdl.git
-cd oma-qdl
+git clone https://github.com/gskumar-lab/simple-download-manager.git
+cd simple-download-manager
 ./bin/install
 ```
 <details>
@@ -72,8 +72,8 @@ cd pkgbuild && makepkg -fsi
 Install `git` (if missing), clone the repo, and run `./bin/install`:
 ```bash
 sudo apt-get update && sudo apt-get install -y git
-git clone https://github.com/gskumar-lab/oma-qdl.git
-cd oma-qdl
+git clone https://github.com/gskumar-lab/simple-download-manager.git
+cd simple-download-manager
 ./bin/install
 ```
 `./bin/install` automatically installs missing Qt 6 development/QML packages
@@ -108,7 +108,7 @@ sudo curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp
 sudo chmod a+rx /usr/local/bin/yt-dlp
 
 ./debian/build-deb.sh
-sudo apt install -y ./build/oma-qdl_*.deb
+sudo apt install -y ./build/simple-download-manager_*.deb
 # Or using debhelper: dpkg-buildpackage -us -uc -b
 ```
 </details>
@@ -116,8 +116,8 @@ sudo apt install -y ./build/oma-qdl_*.deb
 ### 3. Fedora / RHEL / CentOS / Rocky Linux / AlmaLinux
 ```bash
 sudo dnf install -y git
-git clone https://github.com/gskumar-lab/oma-qdl.git
-cd oma-qdl
+git clone https://github.com/gskumar-lab/simple-download-manager.git
+cd simple-download-manager
 ./bin/install
 ```
 `./bin/install` installs missing build and runtime dependencies (`gcc-c++`,
@@ -138,8 +138,8 @@ sudo dnf install -y build/rpmbuild/RPMS/*/*.rpm
 ### 4. openSUSE / SUSE
 ```bash
 sudo zypper install -y git
-git clone https://github.com/gskumar-lab/oma-qdl.git
-cd oma-qdl
+git clone https://github.com/gskumar-lab/simple-download-manager.git
+cd simple-download-manager
 ./bin/install
 ```
 <details>
@@ -153,9 +153,9 @@ sudo zypper install -y --allow-unsigned-rpm build/rpmbuild/RPMS/*/*.rpm
 </details>
 
 ## Launching
-Launch **oma-qdl** from your application launcher (e.g. `Super + Space` on Omarchy), or run:
+Launch **Simple Download Manager** from your application launcher, or run:
 ```sh
-oma-qdl
+simple-download-manager
 ```
 
 ## Shortcuts
@@ -176,20 +176,20 @@ oma-qdl
 Every command is headless and prints JSON; errors go to stderr and exit 1.
 
 ```sh
-oma-qdl open                       # GUI (default)
-oma-qdl active                     # running downloads
-oma-qdl queue                      # paused, failed, canceled, and failed media jobs
-oma-qdl history | oma-qdl completed
-oma-qdl snapshot                   # every list plus the speed limit in one call
-oma-qdl history-clear LINE | oma-qdl completed-clear LINE
-oma-qdl add URL
-oma-qdl media URL [flags]          # --playlist --video ID --audio ID
-                                   # --subs --chapters --description --dir PATH
-oma-qdl formats URL [--playlist]   # IDs, labels, fps, size, channels, language, default
-oma-qdl pause ID | oma-qdl resume ID | oma-qdl cancel ID
-oma-qdl retry KIND VALUE | oma-qdl clear KIND VALUE
-oma-qdl limit | oma-qdl setlimit SPEED
-oma-qdl skill install              # install the bundled agent skill
+simple-download-manager open                       # GUI (default)
+simple-download-manager active                     # running downloads
+simple-download-manager queue                      # paused, failed, canceled, and failed media jobs
+simple-download-manager history | simple-download-manager completed
+simple-download-manager snapshot                   # every list plus the speed limit in one call
+simple-download-manager history-clear LINE | simple-download-manager completed-clear LINE
+simple-download-manager add URL
+simple-download-manager media URL [flags]          # --playlist --video ID --audio ID
+                                                   # --subs --chapters --description --dir PATH
+simple-download-manager formats URL [--playlist]   # IDs, labels, fps, size, channels, language, default
+simple-download-manager pause ID | simple-download-manager resume ID | simple-download-manager cancel ID
+simple-download-manager retry KIND VALUE | simple-download-manager clear KIND VALUE
+simple-download-manager limit | simple-download-manager setlimit SPEED
+simple-download-manager skill install              # install the bundled agent skill
 ```
 
 `completed` entries include the recorded destination `path` when known, so the
@@ -199,7 +199,7 @@ GUI can open or reveal them. `setlimit` stores the normalized byte value in
 ## Development: Build & Test
 
 ```sh
-./bin/build      # qmake6 + make -> build/oma-qdl
+./bin/build      # qmake6 + make -> build/simple-download-manager
 ./bin/test       # Qt Test suite and CLI checks, offscreen
 ./bin/install    # Auto-detect distro, install deps, build & install package
 ```

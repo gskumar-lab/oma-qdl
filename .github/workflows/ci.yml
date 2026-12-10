@@ -48,15 +48,15 @@ jobs:
       - name: Build Debian package
         run: |
           ./debian/build-deb.sh
-          DEB_PATH=$(ls build/oma-qdl_*.deb)
+          DEB_PATH=$(ls build/simple-download-manager_*.deb)
           dpkg-deb -I "$DEB_PATH"
           dpkg-deb -c "$DEB_PATH"
 
       - name: Upload Debian package artifact
         uses: actions/upload-artifact@v4
         with:
-          name: oma-qdl-deb
-          path: build/oma-qdl_*.deb
+          name: simple-download-manager-deb
+          path: build/simple-download-manager_*.deb
 
   verify-deb-runtime:
     needs: build-and-test
@@ -66,20 +66,20 @@ jobs:
       - name: Download Debian package
         uses: actions/download-artifact@v4
         with:
-          name: oma-qdl-deb
+          name: simple-download-manager-deb
 
       - name: Install .deb and verify CLI + QML runtime startup
         run: |
           sudo apt-get update
-          DEB_PATH=$(ls oma-qdl_*.deb)
+          DEB_PATH=$(ls simple-download-manager_*.deb)
           sudo apt-get install -y "./$DEB_PATH"
-          /usr/bin/oma-qdl --version
-          /usr/bin/oma-qdl --help > /dev/null
+          /usr/bin/simple-download-manager --version
+          /usr/bin/simple-download-manager --help > /dev/null
           set +e
-          QT_QPA_PLATFORM=offscreen timeout 3 /usr/bin/oma-qdl
+          QT_QPA_PLATFORM=offscreen timeout 3 /usr/bin/simple-download-manager
           rc=$?
           set -e
           if [ "$rc" -ne 124 ]; then
-            echo "oma-qdl exited unexpectedly with status $rc"
+            echo "simple-download-manager exited unexpectedly with status $rc"
             exit 1
           fi
