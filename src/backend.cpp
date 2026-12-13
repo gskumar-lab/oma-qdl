@@ -15,6 +15,7 @@
 #include <QTimer>
 
 Backend::Backend(QObject *parent) : QObject(parent) {
+    scanDependencies();
     // Headless CLI commands construct a QCoreApplication and never run an
     // event loop, so there is no point starting a background snapshot there.
     if (qobject_cast<QGuiApplication *>(QCoreApplication::instance()))
@@ -29,6 +30,10 @@ Backend::~Backend() {
     if (m_formatsProcess && m_formatsProcess->state() != QProcess::NotRunning) {
         m_formatsProcess->kill();
         m_formatsProcess->waitForFinished(1000);
+    }
+    if (m_depsInstallProcess && m_depsInstallProcess->state() != QProcess::NotRunning) {
+        m_depsInstallProcess->kill();
+        m_depsInstallProcess->waitForFinished(1000);
     }
 }
 
@@ -672,4 +677,160 @@ void Backend::openHistory(const QVariantMap &item) {
 
 void Backend::copyHistory(const QVariantMap &item) {
     copyText(logValue(item.value("text").toString()));
+}
+
+void Backend::setInstallingDependencies(bool installing) {
+    if (m_installingDependencies == installing)
+        return;
+    m_installingDependencies = installing;
+    emit installingDependenciesChanged();
+}
+
+void Backend::scanDependencies() {
+    struct DependencySpec {
+        const char *id;
+        const char *name;
+        const char *role;
+        bool required;
+        const char *candidates[3];
+    };
+
+    static const DependencySpec specs[] = {
+        {"aria2c", "aria2c", QT_TR_NOOP("Core downloader (HTTP, magnet, torrent)"), true, {"aria2c", nullptr, nullptr}},
+        {"yt-dlp", "yt-dlp", QT_TR_NOOP("Media downloader"), true, {"yt-dlp", nullptr, nullptr}},
+        {"ffmpeg", "ffmpeg", QT_TR_NOOP("Audio/video stream merging"), true, {"ffmpeg", nullptr, nullptr}},
+        {"jq", "jq", QT_TR_NOOP("JSON processor for downloader script"), true, {"jq", nullptr, nullptr}},
+        {"curl", "curl", QT_TR_NOOP("HTTP client for aria2 RPC"), true, {"curl", nullptr, nullptr}},
+        {"fzf", "fzf", QT_TR_NOOP("Interactive TUI menus"), false, {"fzf", nullptr, nullptr}},
+        {"notify-send", "notify-send", QT_TR_NOOP("Desktop notifications"), false, {"notify-send", nullptr, nullptr}},
+        {"js-runtime", "Node.js / Deno", QT_TR_NOOP("JavaScript runtime for yt-dlp"), false, {"node", "nodejs", "deno"}},
+    };
+
+    QVariantList nextList;
+    int missingRequired = 0;
+    int missingOptional = 0;
+
+    for (const auto &spec : specs) {
+        QString resolvedPath;
+        QString resolvedCommand = QString::fromLatin1(spec.candidates[0]);
+        for (const char *candidate : spec.candidates) {
+            if (!candidate)
+                break;
+            const QString found = QStandardPaths::findExecutable(QString::fromLatin1(candidate));
+            if (!found.isEmpty()) {
+                resolvedPath = found;
+                resolvedCommand = QString::fromLatin1(candidate);
+                break;
+            }
+        }
+        const bool installed = !resolvedPath.isEmpty();
+        if (!installed) {
+            if (spec.required)
+                ++missingRequired;
+            else
+                ++missingOptional;
+        }
+
+        QVariantMap entry;
+        entry.insert("id", QString::fromLatin1(spec.id));
+        entry.insert("name", QString::fromLatin1(spec.name));
+        entry.insert("command", resolvedCommand);
+        entry.insert("role", tr(spec.role));
+        entry.insert("required", spec.required);
+        entry.insert("installed", installed);
+        entry.insert("path", resolvedPath);
+        nextList.append(entry);
+    }
+
+    const bool changed = (nextList != m_dependencies) ||
+                         (missingRequired != m_missingRequiredCount) ||
+                         (missingOptional != m_missingOptionalCount);
+    m_dependencies = nextList;
+    m_missingRequiredCount = missingRequired;
+    m_missingOptionalCount = missingOptional;
+    if (changed)
+        emit dependenciesChanged();
+}
+
+QString Backend::dependencyInstallCommand() const {
+    const QString program = scriptPath();
+    if (program.isEmpty())
+        return QStringLiteral("simple-download-manager deps install");
+    return QStringLiteral("bash \"%1\" --install-deps").arg(program);
+}
+
+QJsonObject Backend::dependencyReport() const {
+    QJsonArray array;
+    for (const QVariant &item : m_dependencies)
+        array.append(QJsonObject::fromVariantMap(item.toMap()));
+    QJsonObject dataObj;
+    dataObj.insert("ready", m_missingRequiredCount == 0);
+    dataObj.insert("missingRequired", m_missingRequiredCount);
+    dataObj.insert("missingOptional", m_missingOptionalCount);
+    dataObj.insert("installCommand", dependencyInstallCommand());
+    dataObj.insert("dependencies", array);
+    return QJsonObject{{"ok", true}, {"data", dataObj}};
+}
+
+void Backend::verifyDependencies() {
+    scanDependencies();
+    if (m_missingRequiredCount == 0 && m_missingOptionalCount == 0) {
+        setStatus(tr("All dependencies are installed"));
+    } else if (m_missingRequiredCount == 0) {
+        setStatus(tr("Required dependencies OK (%1 optional missing)").arg(m_missingOptionalCount));
+    } else {
+        setStatus(tr("%n required dependency missing", "", m_missingRequiredCount));
+    }
+}
+
+void Backend::installMissingDependencies() {
+    if (m_depsInstallProcess)
+        return;
+
+    const QString program = scriptPath();
+    if (program.isEmpty()) {
+        setStatus(tr("The downloader script is not installed"));
+        return;
+    }
+
+    const QString pkexec = QStandardPaths::findExecutable("pkexec");
+    if (pkexec.isEmpty()) {
+        setStatus(tr("Run in terminal: %1").arg(dependencyInstallCommand()));
+        return;
+    }
+
+    auto *process = new QProcess(this);
+    m_depsInstallProcess = process;
+    setInstallingDependencies(true);
+    setStatus(tr("Installing missing dependencies…"));
+
+    connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+            [this, process](int exitCode, QProcess::ExitStatus exitStatus) {
+                if (m_depsInstallProcess == process)
+                    m_depsInstallProcess = nullptr;
+                const QString standardError = QString::fromUtf8(process->readAllStandardError()).trimmed();
+                process->deleteLater();
+                setInstallingDependencies(false);
+                scanDependencies();
+
+                if (exitStatus == QProcess::NormalExit && exitCode == 0) {
+                    setStatus(m_missingRequiredCount == 0
+                                  ? tr("All required dependencies installed")
+                                  : tr("Dependencies updated"));
+                    refresh();
+                } else if (exitCode == 126 || exitCode == 127) {
+                    setStatus(tr("Dependency installation canceled"));
+                } else {
+                    const QString lastLine = standardError.section('\n', -1).trimmed();
+                    setStatus(lastLine.isEmpty() ? tr("Dependency installation failed") : lastLine);
+                }
+            });
+
+    process->start(pkexec, QStringList{"bash", program, "--install-deps", "--yes"});
+    if (!process->waitForStarted(3000)) {
+        m_depsInstallProcess = nullptr;
+        process->deleteLater();
+        setInstallingDependencies(false);
+        setStatus(tr("Could not start dependency installer"));
+    }
 }

@@ -219,4 +219,12 @@ QDL_RPC_PORT=6899 XDG_DATA_HOME="$TMP/data" bash "$ROOT/data/integrated-download
 QDL_RPC_PORT=6899 XDG_DATA_HOME="$TMP/data" bash "$ROOT/data/integrated-downloader.sh" --json limit \
   | jq -e '.data.limit == "0"' > /dev/null
 
+# Dependency status and verification commands work in both the binary and script.
+"$BIN" deps verify | jq -e '.ok == true and (.data.dependencies | length) == 8' > /dev/null
+bash "$ROOT/data/integrated-downloader.sh" --json deps | jq -e '.ok == true and (.data.dependencies | length) == 8' > /dev/null
+if PATH="$TMP/fakebin" bash "$ROOT/data/integrated-downloader.sh" --check-deps > /dev/null 2>&1; then
+  echo "--check-deps should fail when required dependencies are missing" >&2
+  exit 1
+fi
+
 echo "CLI media and management commands OK"

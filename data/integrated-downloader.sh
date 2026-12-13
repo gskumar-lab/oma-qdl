@@ -39,29 +39,249 @@ notify() {
 # ==========================================
 # HELPER FUNCTIONS: SETUP & DAEMON
 # ==========================================
-check_dependencies() {
-    local missing_cmds=() missing_pkgs=()
-    local deps=( "aria2c:aria2" "fzf:fzf" "curl:curl" "jq:jq" "yt-dlp:yt-dlp" "ffmpeg:ffmpeg" "notify-send:libnotify" )
+run_privileged() {
+    if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+        "$@"
+    elif command -v sudo >/dev/null 2>&1; then
+        sudo "$@"
+    else
+        echo "Root privileges are required to run: $*" >&2
+        return 1
+    fi
+}
 
-    for dep in "${deps[@]}"; do
-        local cmd="${dep%%:*}" pkg="${dep##*:}"
-        if ! command -v "$cmd" &> /dev/null; then
-            missing_cmds+=("$cmd")
-            missing_pkgs+=("$pkg")
+detect_distro_family() {
+    local distro="" distro_like=""
+    if [[ -f /etc/os-release ]]; then
+        # shellcheck disable=SC1091
+        . /etc/os-release
+        distro="${ID:-}"
+        distro_like="${ID_LIKE:-}"
+    fi
+
+    if [[ "$distro" == *"arch"* || "$distro_like" == *"arch"* || -f /etc/arch-release ]] && command -v pacman >/dev/null 2>&1; then
+        echo "arch"
+    elif [[ "$distro" =~ ^(debian|ubuntu|linuxmint|pop|elementary|zorin|kali|neon)$ || "$distro_like" =~ (debian|ubuntu) || -f /etc/debian_version ]] && command -v apt-get >/dev/null 2>&1; then
+        echo "debian"
+    elif [[ "$distro" =~ ^(fedora|rhel|centos|rocky|almalinux)$ || "$distro_like" =~ (fedora|rhel) || -f /etc/fedora-release || -f /etc/redhat-release ]] && command -v dnf >/dev/null 2>&1; then
+        echo "fedora"
+    elif [[ "$distro" == *"suse"* || "$distro_like" == *"suse"* || -f /etc/SuSE-release ]] && command -v zypper >/dev/null 2>&1; then
+        echo "suse"
+    else
+        echo "unknown"
+    fi
+}
+
+find_dep_executable() {
+    local dep_id="$1"
+    if [[ "$dep_id" == "js-runtime" ]]; then
+        local candidate
+        for candidate in node nodejs deno; do
+            if command -v "$candidate" >/dev/null 2>&1; then
+                command -v "$candidate"
+                return 0
+            fi
+        done
+        return 1
+    fi
+    command -v "$dep_id" 2>/dev/null
+}
+
+dep_package_for_distro() {
+    local dep_id="$1" family="$2"
+    case "$family:$dep_id" in
+        arch:aria2c) echo "aria2" ;;
+        arch:yt-dlp) echo "yt-dlp" ;;
+        arch:ffmpeg) echo "ffmpeg" ;;
+        arch:jq) echo "jq" ;;
+        arch:curl) echo "curl" ;;
+        arch:fzf) echo "fzf" ;;
+        arch:notify-send) echo "libnotify" ;;
+        arch:js-runtime) echo "nodejs" ;;
+
+        debian:aria2c) echo "aria2" ;;
+        debian:ffmpeg) echo "ffmpeg" ;;
+        debian:jq) echo "jq" ;;
+        debian:curl) echo "curl" ;;
+        debian:fzf) echo "fzf" ;;
+        debian:notify-send) echo "libnotify-bin" ;;
+        debian:js-runtime) echo "nodejs" ;;
+
+        fedora:aria2c) echo "aria2" ;;
+        fedora:ffmpeg)
+            if dnf list available ffmpeg >/dev/null 2>&1 || rpm -q ffmpeg >/dev/null 2>&1; then
+                echo "ffmpeg"
+            else
+                echo "ffmpeg-free"
+            fi ;;
+        fedora:jq) echo "jq" ;;
+        fedora:curl) echo "curl" ;;
+        fedora:fzf) echo "fzf" ;;
+        fedora:notify-send) echo "libnotify" ;;
+        fedora:js-runtime) echo "nodejs" ;;
+
+        suse:aria2c) echo "aria2" ;;
+        suse:ffmpeg) echo "ffmpeg" ;;
+        suse:jq) echo "jq" ;;
+        suse:curl) echo "curl" ;;
+        suse:fzf) echo "fzf" ;;
+        suse:notify-send) echo "libnotify-tools" ;;
+        suse:js-runtime) echo "nodejs" ;;
+    esac
+}
+
+install_latest_ytdlp_binary() {
+    local arch asset_url
+    if ! command -v curl >/dev/null 2>&1; then
+        echo "curl is required to download yt-dlp." >&2
+        return 1
+    fi
+    if [[ -x /usr/local/bin/yt-dlp ]]; then
+        run_privileged /usr/local/bin/yt-dlp -U && return 0 || true
+    fi
+    arch="$(uname -m)"
+    case "$arch" in
+        x86_64|amd64) asset_url="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux" ;;
+        aarch64|arm64) asset_url="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux_aarch64" ;;
+        *) asset_url="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp" ;;
+    esac
+    run_privileged curl -fsSL "$asset_url" -o /usr/local/bin/yt-dlp || return 1
+    run_privileged chmod a+rx /usr/local/bin/yt-dlp || return 1
+}
+
+# Dependency table: id|label|required
+DEP_SPECS=(
+    "aria2c|Core downloader (HTTP, magnet, torrent)|true"
+    "yt-dlp|Media downloader|true"
+    "ffmpeg|Audio/video stream merging|true"
+    "jq|JSON processor for downloader script|true"
+    "curl|HTTP client for aria2 RPC|true"
+    "fzf|Interactive TUI menus|false"
+    "notify-send|Desktop notifications|false"
+    "js-runtime|JavaScript runtime for yt-dlp (node/deno)|false"
+)
+
+print_dependency_status() {
+    local missing_req=0 missing_opt=0 spec id role req path status_text
+    for spec in "${DEP_SPECS[@]}"; do
+        IFS='|' read -r id role req <<< "$spec"
+        if path="$(find_dep_executable "$id")"; then
+            status_text="OK ($path)"
+        else
+            status_text="MISSING"
+            if [[ "$req" == "true" ]]; then
+                ((missing_req++))
+            else
+                ((missing_opt++))
+            fi
+        fi
+        printf "%-12s %-10s %-12s %s\n" "$id" "$([[ "$req" == "true" ]] && echo "required" || echo "optional")" "$status_text" "$role"
+    done
+    return $((missing_req > 0 ? 1 : 0))
+}
+
+json_deps_status() {
+    local spec id role req path installed missing_req=0 missing_opt=0 items="" sep=""
+    for spec in "${DEP_SPECS[@]}"; do
+        IFS='|' read -r id role req <<< "$spec"
+        if path="$(find_dep_executable "$id")"; then
+            installed=true
+        else
+            path=""
+            installed=false
+            if [[ "$req" == "true" ]]; then
+                ((missing_req++))
+            else
+                ((missing_opt++))
+            fi
+        fi
+        items+="${sep}{\"id\":\"${id}\",\"command\":\"${id}\",\"role\":\"${role}\",\"required\":${req},\"installed\":${installed},\"path\":\"${path}\"}"
+        sep=","
+    done
+    local ready=true
+    ((missing_req > 0)) && ready=false
+    printf '{"ok":true,"data":{"ready":%s,"missingRequired":%d,"missingOptional":%d,"dependencies":[%s]}}\n' \
+        "$ready" "$missing_req" "$missing_opt" "$items"
+}
+
+install_missing_deps() {
+    local auto_yes="${1:-false}"
+    local missing_ids=() missing_pkgs=() need_ytdlp_bin=false
+    local spec id role req pkg family
+
+    for spec in "${DEP_SPECS[@]}"; do
+        IFS='|' read -r id role req <<< "$spec"
+        if ! find_dep_executable "$id" >/dev/null 2>&1; then
+            missing_ids+=("$id")
         fi
     done
 
-    if [[ ${#missing_cmds[@]} -gt 0 ]]; then
-        echo "⚠️ Missing dependencies detected: ${missing_cmds[*]}"
-        if command -v pacman &> /dev/null; then
-            echo -n "📦 Do you want to install them using pacman (Arch Linux)? [y/N]: "
-            read -r install_deps
-            if [[ "$install_deps" =~ ^[Yy]$ ]]; then
-                sudo pacman -S --needed "${missing_pkgs[@]}"
-            else
-                exit 1
+    if [[ ${#missing_ids[@]} -eq 0 ]]; then
+        echo "All dependencies are already installed."
+        return 0
+    fi
+
+    family="$(detect_distro_family)"
+    if [[ "$family" == "unknown" ]]; then
+        echo "Unsupported distribution for automatic install. Missing: ${missing_ids[*]}" >&2
+        return 1
+    fi
+
+    for id in "${missing_ids[@]}"; do
+        if [[ "$id" == "yt-dlp" ]]; then
+            need_ytdlp_bin=true
+            # curl is needed to fetch the official yt-dlp binary
+            if ! find_dep_executable "curl" >/dev/null 2>&1; then
+                pkg="$(dep_package_for_distro "curl" "$family")"
+                [[ -n "$pkg" ]] && missing_pkgs+=("$pkg")
             fi
-        else
+            continue
+        fi
+        pkg="$(dep_package_for_distro "$id" "$family")"
+        [[ -n "$pkg" ]] && missing_pkgs+=("$pkg")
+    done
+
+    if [[ "$auto_yes" != "true" ]]; then
+        echo "Missing dependencies: ${missing_ids[*]}"
+        echo -n "Install them now ($family)? [y/N]: "
+        read -r reply
+        [[ "$reply" =~ ^[Yy]$ ]] || return 1
+    fi
+
+    if [[ ${#missing_pkgs[@]} -gt 0 ]]; then
+        case "$family" in
+            arch)
+                run_privileged pacman -S --needed --noconfirm "${missing_pkgs[@]}" || return 1 ;;
+            debian)
+                run_privileged apt-get update || return 1
+                run_privileged apt-get install -y "${missing_pkgs[@]}" || return 1 ;;
+            fedora)
+                run_privileged dnf install -y "${missing_pkgs[@]}" || return 1 ;;
+            suse)
+                run_privileged zypper install -y "${missing_pkgs[@]}" || return 1 ;;
+        esac
+    fi
+
+    if [[ "$need_ytdlp_bin" == "true" ]]; then
+        install_latest_ytdlp_binary || return 1
+    fi
+
+    hash -r
+    print_dependency_status
+}
+
+check_dependencies() {
+    local missing_tui=()
+    local cmd
+    for cmd in aria2c fzf curl jq yt-dlp ffmpeg; do
+        if ! command -v "$cmd" >/dev/null 2>&1; then
+            missing_tui+=("$cmd")
+        fi
+    done
+
+    if [[ ${#missing_tui[@]} -gt 0 ]]; then
+        echo "⚠️ Missing dependencies detected: ${missing_tui[*]}"
+        if ! install_missing_deps false; then
             echo "❌ Please install missing dependencies via your package manager."
             exit 1
         fi
@@ -896,6 +1116,8 @@ show_help() {
     echo "  -a, --add <url>      Add a standard URL, torrent file, or txt list of URLs."
     echo "  -y, --yt <url>       Download a media URL using yt-dlp (uses default best settings)."
     echo "  --tui                Launch the interactive Terminal User Interface (Default behavior)."
+    echo "  --check-deps         Verify runtime dependencies and exit."
+    echo "  --install-deps [--yes] Install missing runtime dependencies."
     echo "  --json <cmd> [args]  Headless JSON API for apps/agents (see README)."
     echo ""
     echo "Note: Running the script without arguments launches the TUI."
@@ -912,6 +1134,14 @@ if [[ $# -gt 0 ]]; then
                 if [[ -n "$2" ]]; then add_standard_download "$2"; check_daemon_shutdown; exit 0; else echo "Error: --add requires a URL"; exit 1; fi ;;
             -y|--yt)
                 if [[ -n "$2" ]]; then add_ytdlp_cli_default "$2"; exit 0; else echo "Error: --yt requires a URL"; exit 1; fi ;;
+            --check-deps)
+                print_dependency_status
+                exit $? ;;
+            --install-deps)
+                auto_yes="false"
+                [[ "${2:-}" == "--yes" || "${2:-}" == "-y" ]] && auto_yes="true"
+                install_missing_deps "$auto_yes"
+                exit $? ;;
             --tui) break ;;
             --json)
                 shift
@@ -921,6 +1151,7 @@ if [[ $# -gt 0 ]]; then
                     queue|incomplete) json_ok "$(json_incomplete)" ;;
                     history) json_ok "$(json_lines "$HISTORY_FILE")" ;;
                     completed) json_ok "$(json_completed)" ;;
+                    deps) json_deps_status ;;
                     snapshot)
                         json_ok "$(jq -n \
                             --argjson active "$(json_active)" \

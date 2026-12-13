@@ -22,6 +22,12 @@ class Backend : public QObject {
     Q_PROPERTY(QString speedLimit READ speedLimit NOTIFY speedLimitChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QString scriptPath READ scriptPath CONSTANT)
+    Q_PROPERTY(QVariantList dependencies READ dependencies NOTIFY dependenciesChanged)
+    Q_PROPERTY(int missingRequiredCount READ missingRequiredCount NOTIFY dependenciesChanged)
+    Q_PROPERTY(int missingOptionalCount READ missingOptionalCount NOTIFY dependenciesChanged)
+    Q_PROPERTY(bool dependenciesReady READ dependenciesReady NOTIFY dependenciesChanged)
+    Q_PROPERTY(bool installingDependencies READ installingDependencies NOTIFY installingDependenciesChanged)
+    Q_PROPERTY(QString dependencyInstallCommand READ dependencyInstallCommand CONSTANT)
 
 public:
     explicit Backend(QObject *parent = nullptr);
@@ -35,6 +41,13 @@ public:
     QString speedLimit() const { return m_speedLimit; }
     bool busy() const { return m_busy; }
     QString scriptPath() const;
+    QVariantList dependencies() const { return m_dependencies; }
+    int missingRequiredCount() const { return m_missingRequiredCount; }
+    int missingOptionalCount() const { return m_missingOptionalCount; }
+    bool dependenciesReady() const { return m_missingRequiredCount == 0; }
+    bool installingDependencies() const { return m_installingDependencies; }
+    QString dependencyInstallCommand() const;
+    QJsonObject dependencyReport() const;
 
     // Full JSON envelope, used by the command-line interface.
     QJsonObject command(const QStringList &args, QString *error = nullptr, int timeoutMs = 15000);
@@ -68,6 +81,8 @@ public:
     Q_INVOKABLE void copyHistory(const QVariantMap &item);
     Q_INVOKABLE void copyText(const QString &text);
     Q_INVOKABLE QString localFilePath(const QUrl &url) const;
+    Q_INVOKABLE void verifyDependencies();
+    Q_INVOKABLE void installMissingDependencies();
 
 signals:
     void activeChanged();
@@ -77,6 +92,8 @@ signals:
     void statusChanged();
     void speedLimitChanged();
     void busyChanged();
+    void dependenciesChanged();
+    void installingDependenciesChanged();
     void formatsReady(const QVariantList &formats);
     void formatsFailed(const QString &error);
     void taskFinished(const QString &text);
@@ -92,6 +109,8 @@ private:
     void runActions(const QList<QStringList> &commands, const QString &message);
     void setStatus(const QString &message);
     void setBusy(bool busy);
+    void setInstallingDependencies(bool installing);
+    void scanDependencies();
     void launch(const QString &target);
     QString resolveCompletedPath(const QVariantMap &item) const;
     static QString logValue(const QString &text);
@@ -111,4 +130,9 @@ private:
     bool m_discardCurrentRefresh = false;
     QProcess *m_formatsProcess = nullptr;
     QTimer *m_formatsTimeout = nullptr;
+    QVariantList m_dependencies;
+    int m_missingRequiredCount = 0;
+    int m_missingOptionalCount = 0;
+    bool m_installingDependencies = false;
+    QProcess *m_depsInstallProcess = nullptr;
 };

@@ -1540,6 +1540,87 @@ esac
         qunsetenv("SDM_SCRIPT");
     }
 
+    void backendChecksAndVerifiesDependencies()
+    {
+        const QByteArray originalPath = qgetenv("PATH");
+        QTemporaryDir binDir;
+        QVERIFY(binDir.isValid());
+        auto makeExe = [&](const QString &name) {
+            const QString p = binDir.filePath(name);
+            QVERIFY(write(p, "#!/bin/sh\nexit 0\n"));
+            QVERIFY(QFile::setPermissions(p, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        };
+        makeExe("aria2c");
+        makeExe("curl");
+        makeExe("jq");
+        qputenv("PATH", binDir.path().toUtf8());
+
+        Backend backend;
+        QCOMPARE(backend.dependencies().size(), 8);
+        QCOMPARE(backend.missingRequiredCount(), 2);
+        QCOMPARE(backend.missingOptionalCount(), 3);
+        QVERIFY(!backend.dependenciesReady());
+
+        const QJsonObject report = backend.dependencyReport();
+        QVERIFY(report.value("ok").toBool());
+        QCOMPARE(report.value("data").toObject().value("missingRequired").toInt(), 2);
+
+        makeExe("yt-dlp");
+        makeExe("ffmpeg");
+        backend.verifyDependencies();
+        QCOMPARE(backend.missingRequiredCount(), 0);
+        QCOMPARE(backend.missingOptionalCount(), 3);
+        QVERIFY(backend.dependenciesReady());
+
+        qputenv("PATH", originalPath);
+    }
+
+    void qmlDependenciesDialogShowsStatusAndVerifies()
+    {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        QVERIFY(write(script, QByteArray("#!/bin/sh\n"
+                                         "echo '{\"ok\":true,\"data\":{\"active\":[],\"queue\":[],\"limit\":\"0\",\"history\":[],\"completed\":[]}}'\n")));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("SDM_SCRIPT", script.toUtf8());
+
+        Translator translator("/nonexistent", QDir::currentPath() + "/../../src/i18n");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl::fromLocalFile(QFileInfo("../../src/Main.qml").absoluteFilePath()));
+        QVERIFY2(!engine.rootObjects().isEmpty(), "Main.qml failed to load");
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->setWidth(960);
+        window->setHeight(700);
+        window->show();
+        QTest::qWait(100);
+
+        QQuickItem *content = window->contentItem();
+        auto *depsButton = itemNamed(content, "depsButton");
+        auto *depsDialog = itemNamed(content, "depsDialog");
+        auto *verifyButton = itemNamed(content, "verifyDepsButton");
+        auto *closeButton = itemNamed(content, "closeDepsButton");
+        QVERIFY(depsButton);
+        QVERIFY(depsDialog);
+        QVERIFY(verifyButton);
+        QVERIFY(closeButton);
+        QVERIFY(!depsDialog->isVisible());
+
+        click(depsButton);
+        QTRY_VERIFY(depsDialog->isVisible());
+        click(verifyButton);
+        QTest::qWait(50);
+        click(closeButton);
+        QTRY_VERIFY(!depsDialog->isVisible());
+
+        qunsetenv("SDM_SCRIPT");
+    }
+
 private:
     static bool write(const QString &path, const QByteArray &contents)
     {

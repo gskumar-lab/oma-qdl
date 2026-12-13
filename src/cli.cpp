@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <cstdio>
@@ -38,6 +39,33 @@ int runCli(Backend &backend, const QStringList &arguments) {
         return fail("Missing command. Try 'simple-download-manager open' for the window.");
 
     const QString command = args.takeFirst();
+
+    if (command == "deps") {
+        const QString sub = args.value(0);
+        if (sub.isEmpty() || sub == "status" || sub == "verify") {
+            backend.verifyDependencies();
+            return print(backend.dependencyReport());
+        }
+        if (sub == "install") {
+            const QString program = backend.scriptPath();
+            if (program.isEmpty())
+                return fail("The downloader script is not installed");
+            QProcess process;
+            process.setProcessChannelMode(QProcess::MergedChannels);
+            process.start("bash", QStringList{program, "--install-deps", "--yes"});
+            if (!process.waitForStarted(3000))
+                return fail("Could not start dependency installer");
+            if (!process.waitForFinished(-1))
+                return fail("Dependency installer did not finish");
+            if (process.exitCode() != 0) {
+                const QString output = QString::fromUtf8(process.readAll()).trimmed();
+                return fail(output.isEmpty() ? "Dependency installation failed" : output);
+            }
+            backend.verifyDependencies();
+            return print(backend.dependencyReport());
+        }
+        return fail("Unknown deps subcommand: " + sub);
+    }
 
     if (command == "skill" && args.value(0) == "install") {
         const QString contents = readBundledSkill();

@@ -38,6 +38,7 @@ ApplicationWindow {
 
     property bool helpVisible: false
     property bool mediaDialogVisible: false
+    property bool depsDialogVisible: false
     property bool formatsBusy: false
     property var videoFormats: []
     property var audioFormats: []
@@ -463,10 +464,18 @@ ApplicationWindow {
         videoCombo.currentIndex = -1
         audioCombo.currentIndex = -1
         win.helpVisible = false
+        win.depsDialogVisible = false
         mediaDialogVisible = true
         // The dialog is keyboard-first too: land in the URL field so the user
         // can paste or type immediately without reaching for the mouse.
         Qt.callLater(function () { mediaUrlField.forceActiveFocus() })
+    }
+
+    function openDepsDialog() {
+        win.helpVisible = false
+        win.mediaDialogVisible = false
+        backend.verifyDependencies()
+        win.depsDialogVisible = true
     }
 
     function applyFormats(all) {
@@ -566,7 +575,7 @@ ApplicationWindow {
         objectName: "helpShortcut"
         sequence: "?"
         context: Qt.ApplicationShortcut
-        enabled: !mediaDialogVisible && !win.typing()
+        enabled: !mediaDialogVisible && !depsDialogVisible && !win.typing()
         onActivated: win.helpVisible = !win.helpVisible
     }
     Shortcut {
@@ -578,10 +587,12 @@ ApplicationWindow {
         objectName: "escapeShortcut"
         sequence: "Escape"
         context: Qt.ApplicationShortcut
-        enabled: win.helpVisible || win.mediaDialogVisible
+        enabled: win.helpVisible || win.mediaDialogVisible || win.depsDialogVisible
         onActivated: {
             if (win.mediaDialogVisible)
                 win.mediaDialogVisible = false
+            else if (win.depsDialogVisible)
+                win.depsDialogVisible = false
             else
                 win.helpVisible = false
         }
@@ -614,13 +625,13 @@ ApplicationWindow {
         objectName: "filterShortcut"
         sequence: "/"
         context: Qt.ApplicationShortcut
-        enabled: !mediaDialogVisible && !win.helpVisible && !win.typing()
+        enabled: !mediaDialogVisible && !win.helpVisible && !win.depsDialogVisible && !win.typing()
         onActivated: searchField.forceActiveFocus()
     }
     Shortcut {
         sequence: "Space"
         context: Qt.ApplicationShortcut
-        enabled: !win.helpVisible && !mediaDialogVisible && !win.typing()
+        enabled: !win.helpVisible && !mediaDialogVisible && !win.depsDialogVisible && !win.typing()
         onActivated: win.submitUrl()
     }
     Shortcut {
@@ -647,7 +658,7 @@ ApplicationWindow {
     // Downloads can be added from the terminal too, so keep the window live.
     Timer {
         interval: 2500
-        running: !win.helpVisible && !mediaDialogVisible
+        running: !win.helpVisible && !mediaDialogVisible && !win.depsDialogVisible
         repeat: true
         onTriggered: backend.refreshQuietly()
     }
@@ -663,7 +674,7 @@ ApplicationWindow {
             spacing: 10
             // Overlays are modal: Tab and clicks must not reach the window
             // underneath while one of them is open.
-            enabled: !win.mediaDialogVisible && !win.helpVisible
+            enabled: !win.mediaDialogVisible && !win.helpVisible && !win.depsDialogVisible
 
             // Ledger-style app header: small accent mark, wordmark, live counts.
             RowLayout {
@@ -702,6 +713,26 @@ ApplicationWindow {
                     font.pixelSize: fs(11)
                     elide: Text.ElideRight
                     Layout.maximumWidth: 260
+                }
+                QdlQuietButton {
+                    id: depsButton
+                    objectName: "depsButton"
+                    implicitHeight: 26
+                    labelSize: 11
+                    leftPadding: 10
+                    rightPadding: 10
+                    text: backend.installingDependencies
+                          ? qsTr("Installing deps…")
+                          : (backend.missingRequiredCount > 0
+                             ? qsTr("Deps: %1 missing").arg(backend.missingRequiredCount)
+                             : (backend.missingOptionalCount > 0
+                                ? qsTr("Deps: OK (%1 opt)").arg(backend.missingOptionalCount)
+                                : qsTr("Deps: OK")))
+                    onClicked: win.openDepsDialog()
+                    ToolTip.visible: hovered
+                    ToolTip.text: backend.missingRequiredCount > 0
+                                  ? qsTr("Required runtime dependencies are missing. Click to verify and install.")
+                                  : qsTr("Verify or install runtime dependencies")
                 }
             }
             Rectangle {
@@ -1860,6 +1891,160 @@ ApplicationWindow {
                             objectName: "startMediaButton"
                             text: qsTr("Start")
                             onClicked: win.startMedia()
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            objectName: "depsDialog"
+            anchors.fill: parent
+            visible: win.depsDialogVisible
+            color: Qt.rgba(0, 0, 0, 0.55)
+            MouseArea {
+                anchors.fill: parent
+                onClicked: win.depsDialogVisible = false
+            }
+            Rectangle {
+                anchors.centerIn: parent
+                width: Math.min(620, parent.width - 48)
+                height: Math.min(540, parent.height - 48)
+                color: win.panelColor
+                radius: Math.min(8, theme.radius)
+                border.width: 1
+                border.color: Qt.rgba(win.foregroundColor.r, win.foregroundColor.g,
+                                      win.foregroundColor.b, 0.12)
+                MouseArea { anchors.fill: parent }
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 20
+                    spacing: 12
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label {
+                            text: qsTr("Dependencies")
+                            font.pixelSize: fs(20)
+                            font.bold: true
+                            color: win.accentColor
+                        }
+                        Item { Layout.fillWidth: true }
+                        Label {
+                            objectName: "depsSummaryLabel"
+                            font.pixelSize: fs(12)
+                            font.bold: true
+                            color: backend.missingRequiredCount > 0
+                                   ? "#ff5f6d"
+                                   : (backend.missingOptionalCount > 0 ? "#f5a623" : "#5ad27a")
+                            text: backend.missingRequiredCount > 0
+                                  ? qsTr("%n required missing", "", backend.missingRequiredCount)
+                                  : (backend.missingOptionalCount > 0
+                                     ? qsTr("Required OK (%1 optional missing)").arg(backend.missingOptionalCount)
+                                     : qsTr("All dependencies ready"))
+                        }
+                    }
+
+                    ListView {
+                        objectName: "depsListView"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        spacing: 6
+                        model: backend.dependencies
+                        delegate: Rectangle {
+                            required property var modelData
+                            width: ListView.view.width
+                            height: depRow.implicitHeight + 14
+                            radius: Math.min(6, theme.radius)
+                            color: Qt.rgba(win.foregroundColor.r, win.foregroundColor.g,
+                                           win.foregroundColor.b, 0.04)
+                            border.width: 1
+                            border.color: Qt.rgba(win.foregroundColor.r, win.foregroundColor.g,
+                                                  win.foregroundColor.b, 0.08)
+
+                            RowLayout {
+                                id: depRow
+                                anchors.fill: parent
+                                anchors.margins: 8
+                                spacing: 10
+
+                                Rectangle {
+                                    width: 8
+                                    height: 8
+                                    radius: 4
+                                    color: modelData.installed
+                                           ? "#5ad27a"
+                                           : (modelData.required ? "#ff5f6d" : "#f5a623")
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    RowLayout {
+                                        spacing: 8
+                                        Label {
+                                            text: modelData.name
+                                            font.pixelSize: fs(13)
+                                            font.bold: true
+                                            color: win.foregroundColor
+                                        }
+                                        Label {
+                                            text: modelData.required ? qsTr("Required") : qsTr("Optional")
+                                            font.pixelSize: fs(10)
+                                            color: modelData.required ? win.accentColor : win.mutedColor
+                                        }
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: modelData.installed && modelData.path
+                                              ? "%1 — %2".arg(modelData.role).arg(modelData.path)
+                                              : modelData.role
+                                        font.pixelSize: fs(11)
+                                        color: win.mutedColor
+                                        elide: Text.ElideMiddle
+                                    }
+                                }
+                                Label {
+                                    text: modelData.installed ? qsTr("Installed") : qsTr("Missing")
+                                    font.pixelSize: fs(11)
+                                    font.bold: true
+                                    color: modelData.installed
+                                           ? "#5ad27a"
+                                           : (modelData.required ? "#ff5f6d" : "#f5a623")
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        QdlQuietButton {
+                            objectName: "copyDepsCmdButton"
+                            text: qsTr("Copy command")
+                            onClicked: backend.copyText(backend.dependencyInstallCommand)
+                            ToolTip.visible: hovered
+                            ToolTip.text: backend.dependencyInstallCommand
+                        }
+                        Item { Layout.fillWidth: true }
+                        QdlQuietButton {
+                            objectName: "verifyDepsButton"
+                            text: qsTr("Verify")
+                            enabled: !backend.installingDependencies
+                            onClicked: backend.verifyDependencies()
+                        }
+                        QdlPrimaryButton {
+                            objectName: "installDepsButton"
+                            text: backend.installingDependencies ? qsTr("Installing…") : qsTr("Install Missing")
+                            enabled: !backend.installingDependencies &&
+                                     (backend.missingRequiredCount > 0 || backend.missingOptionalCount > 0)
+                            onClicked: backend.installMissingDependencies()
+                        }
+                        QdlQuietButton {
+                            objectName: "closeDepsButton"
+                            text: qsTr("Close")
+                            onClicked: win.depsDialogVisible = false
                         }
                     }
                 }

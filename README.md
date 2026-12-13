@@ -37,7 +37,10 @@ controls. Limits persist across daemon restarts, and the preset buttons set
 `∞`, `1M`, `2M`, or `5M` without typing. The **Follow Omarchy** checkbox switches
 between live Omarchy colors/rounding and the default theme, and remembers the
 choice. Completion notifications use the file name and replace the previous
-notification instead of stacking.
+notification instead of stacking. The header includes a live **Deps** status
+button that opens a Dependencies dialog to verify runtime tools (`aria2c`,
+`yt-dlp`, `ffmpeg`, `jq`, `curl`, plus optional `fzf`, `notify-send`, and
+`node`/`deno`) and install missing ones.
 
 ![Media options](screenshot-media.png)
 
@@ -48,9 +51,10 @@ at another copy when developing.
 ## Easy Install (All Distributions)
 
 `./bin/install` automatically detects your distribution, installs missing Qt 6
-and downloader dependencies, builds `simple-download-manager`, creates the native package
-(`.pkg.tar.zst`, `.deb`, or `.rpm`), and installs the binary, script, desktop
-entry, and icon.
+and downloader dependencies (always fetching or updating the latest official
+`yt-dlp` release from GitHub), builds `simple-download-manager`, creates the
+native package (`.pkg.tar.zst`, `.deb`, or `.rpm`), and installs the binary,
+script, desktop entry, and icon.
 
 ### 1. Arch Linux / Omarchy / Manjaro / EndeavourOS
 ```bash
@@ -189,6 +193,7 @@ simple-download-manager formats URL [--playlist]   # IDs, labels, fps, size, cha
 simple-download-manager pause ID | simple-download-manager resume ID | simple-download-manager cancel ID
 simple-download-manager retry KIND VALUE | simple-download-manager clear KIND VALUE
 simple-download-manager limit | simple-download-manager setlimit SPEED
+simple-download-manager deps [verify | install]     # check or install runtime dependencies
 simple-download-manager skill install              # install the bundled agent skill
 ```
 

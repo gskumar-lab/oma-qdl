@@ -24,7 +24,7 @@ int main(int argc, char *argv[]) {
     const bool graphical = first.isEmpty() || first == "open";
 
     if (first == "-v" || first == "--version") {
-        std::fputs("simple-download-manager 1.3.2\n", stdout);
+        std::fputs("simple-download-manager 1.3.3\n", stdout);
         return 0;
     }
     if (first == "-h" || first == "--help") {
@@ -43,6 +43,7 @@ int main(int argc, char *argv[]) {
             "  pause ID | resume ID | cancel ID\n"
             "  retry KIND VALUE | clear KIND VALUE\n"
             "  limit | setlimit SPEED\n"
+            "  deps [verify | install] Check or install runtime dependencies\n"
             "  skill install           Install the agent skill\n"
             "\n"
             "Add --json to any command to be explicit; output is always JSON.\n",
@@ -62,7 +63,7 @@ int main(int argc, char *argv[]) {
     // state — especially the QML engine and its shortcuts — has been destroyed.
     QGuiApplication app(argc, argv);
     app.setApplicationName("simple-download-manager");
-    app.setApplicationVersion("1.3.2");
+    app.setApplicationVersion("1.3.3");
     app.setDesktopFileName("simple-download-manager");
     app.setWindowIcon(QIcon::fromTheme("simple-download-manager", QIcon(":/simple-download-manager.svg")));
     QQuickStyle::setStyle("Material");
