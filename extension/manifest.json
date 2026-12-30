@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Simple Download Manager",
+  "version": "1.1.0",
+  "description": "Send links, multiple page files, or media URLs directly to Simple Download Manager.",
+  "icons": {
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "permissions": ["activeTab", "contextMenus", "scripting"],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["background.js"]
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "simple-download-manager@gskumar-lab.github.io",
+      "strict_min_version": "109.0"
+    }
+  }
+}

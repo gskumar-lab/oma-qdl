@@ -5,8 +5,8 @@
 A one-window desktop download manager built with Qt 6 and QML. It adds HTTP(S), FTP,
 magnet, `.torrent`, and yt-dlp downloads, shows progress, and manages the
 incomplete queue. The C++ side owns state; the shell script does the actual
-downloading. When **Follow Omarchy** is enabled, both follow the Omarchy accent,
-window rounding, and language live.
+downloading. When running on Omarchy, it follows the Omarchy accent and window
+rounding automatically; otherwise it uses the built-in default theme.
 
 Media downloads have full parity with the script's TUI menu: playlist choice,
 video/audio format pickers, subtitles, embedded chapters, description file, and
@@ -26,21 +26,23 @@ The four list screens cover the TUI's management options too:
   and can open, reveal, or copy the file; History rows can open or copy the URL.
   Both screens have a Clear all button.
 
-Every list has an fzf-style filter (`/`), select-all/clear-selection, and a live
-refresh every 2.5 seconds so terminal-initiated downloads show up here as well.
+Every list has an fzf-style filter (`/`), select-all/clear-selection, download type
+badges (`HTTP`, `Magnet`, `Torrent`, `yt-dlp`), and a live refresh every 2.5 seconds
+so terminal-initiated downloads show up here as well.
 The GUI refreshes from one asynchronous `snapshot` call, so a slow daemon no
-longer blocks the window. The URL field has a Paste button, and it clears itself
-after a download is added.
+longer blocks the window. The URL field has a Paste / Clear (`×`) button, a `+`
+`.torrent` picker, and supports drag-and-drop for URLs, `.torrent` files, and `.txt`
+lists. Closing the window while downloads are active offers **Finish in background**
+or **Pause & quit**.
 
-The bottom bar holds the speed limit, presets, refresh, status, and theme
-controls. Limits persist across daemon restarts, and the preset buttons set
-`∞`, `1M`, `2M`, or `5M` without typing. The **Follow Omarchy** checkbox switches
-between live Omarchy colors/rounding and the default theme, and remembers the
-choice. Completion notifications use the file name and replace the previous
-notification instead of stacking. The header includes a live **Deps** status
-button that opens a Dependencies dialog to verify runtime tools (`aria2c`,
-`yt-dlp`, `ffmpeg`, `jq`, `curl`, plus optional `fzf`, `notify-send`, and
-`node`/`deno`) and install missing ones.
+The bottom bar holds the status, UI **Text size**, and **Speed limit** controls
+(limits persist across daemon restarts, with `∞`, `1M`, `2M`, `5M` presets). The
+header **Deps** button opens the Dependencies dialog to verify, update `yt-dlp`, or
+install missing tools, and **Settings** (`Ctrl+,`) houses **General** settings
+(default download folder, concurrent downloads, `yt-dlp` browser cookies, proxy URL,
+and app updates), **Help**, and troubleshooting **Logs** (`~/.local/share/qdl/app.log`).
+Completion notifications use the file name and replace the previous notification
+instead of stacking.
 
 ![Media options](screenshot-media.png)
 
@@ -169,11 +171,22 @@ simple-download-manager
 | `Space` | Add the URL in the field |
 | `Ctrl+L` | Focus the URL field |
 | `Ctrl+M` | Open media options |
-| `Ctrl+Plus` / `Ctrl+Minus` | Increase / decrease UI text size |
+| `Ctrl+,` | Open settings |
+| `Ctrl+Plus` / `Ctrl+Minus` / `Ctrl+0` | Increase / decrease / reset UI text size |
 | `/` | Filter the current list |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` / `Ctrl+4` | Active / Waiting / History / Completed |
 | `?` | Show shortcuts |
-| `Q` | Quit |
+| `Q` | Quit (prompts to finish in background or pause if active) |
+
+## Browser Extension
+
+Keep Simple Download Manager open and install the bundled extension from **Settings → Help → Browser extension** (or directly from `extension/`):
+
+1. **Chrome / Chromium / Brave / Edge**: Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the `extension/` folder.
+2. **Firefox**: Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…**, and select `extension/manifest.json`.
+3. Use the **URL** tab to paste a link (or click **Use tab**) and download a file (`aria2`) or media (**Best Quality** / **Select Options…**), use the **Page Files** tab to multi-select downloadable links on the current page, or right-click any link/page/media via the **Simple Download Manager** context menu.
+
+You can also launch links via the `simple-download-manager://add?url=...` or `simple-download-manager://media?url=...` URI scheme.
 
 ## Commands
 
@@ -204,9 +217,10 @@ GUI can open or reveal them. `setlimit` stores the normalized byte value in
 ## Development: Build & Test
 
 ```sh
-./bin/build      # qmake6 + make -> build/simple-download-manager
-./bin/test       # Qt Test suite and CLI checks, offscreen
-./bin/install    # Auto-detect distro, install deps, build & install package
+./bin/build                  # qmake6 + make -> build/simple-download-manager
+./bin/test                   # Qt Test suite and CLI checks, offscreen
+./bin/install                # Auto-detect distro, install deps, build & install package
+./appimage/build-appimage.sh # Stage AppDir / build portable AppImage (with linuxdeploy)
 ```
 
 ## License

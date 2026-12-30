@@ -1,3 +1,11 @@
+simple-download-manager (1.4.0-1) unstable; urgency=medium
+
+  * Compartmentalize QML UI dialogs and add Settings tabs (General, Help, Logs).
+  * Add browser extension (URL tab, multi-file Page Files scanner, context menu, media options).
+  * Add XDG Desktop Portal picker, close confirmation, drag-and-drop, in-app updater, and AppImage script.
+
+ -- SanthoshKumar G <gskumar25792@gmail.com>  Wed, 30 Dec 2026 15:04:00 +0530
+
 simple-download-manager (1.3.3-1) unstable; urgency=medium
 
   * Add dependency status indicator, verification, and cross-distro install dialog/CLI.

@@ -1,6 +1,7 @@
 // simple-download-manager — a small desktop window for Simple Download Manager.
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -21,10 +22,16 @@ int main(int argc, char *argv[]) {
     for (int i = 0; i < argc; ++i)
         arguments << QString::fromLocal8Bit(argv[i]);
     const QString first = arguments.value(1);
-    const bool graphical = first.isEmpty() || first == "open";
+    const QString uriArg = first.startsWith(QStringLiteral("simple-download-manager://"), Qt::CaseInsensitive)
+                               ? first
+                               : (first == QLatin1String("open") &&
+                                  arguments.value(2).startsWith(QStringLiteral("simple-download-manager://"), Qt::CaseInsensitive)
+                                      ? arguments.value(2)
+                                      : QString());
+    const bool graphical = first.isEmpty() || first == "open" || !uriArg.isEmpty();
 
     if (first == "-v" || first == "--version") {
-        std::fputs("simple-download-manager 1.3.3\n", stdout);
+        std::fputs("simple-download-manager 1.4.0\n", stdout);
         return 0;
     }
     if (first == "-h" || first == "--help") {
@@ -63,7 +70,7 @@ int main(int argc, char *argv[]) {
     // state — especially the QML engine and its shortcuts — has been destroyed.
     QGuiApplication app(argc, argv);
     app.setApplicationName("simple-download-manager");
-    app.setApplicationVersion("1.3.3");
+    app.setApplicationVersion("1.4.0");
     app.setDesktopFileName("simple-download-manager");
     app.setWindowIcon(QIcon::fromTheme("simple-download-manager", QIcon(":/simple-download-manager.svg")));
     QQuickStyle::setStyle("Material");
@@ -73,6 +80,7 @@ int main(int argc, char *argv[]) {
 
     Backend backend;
     Theme theme;
+    theme.setFollowOmarchy(QDir(QDir::homePath() + QStringLiteral("/.local/state/omarchy/current")).exists());
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
@@ -81,6 +89,9 @@ int main(int argc, char *argv[]) {
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
+
+    if (!uriArg.isEmpty())
+        backend.handleUri(uriArg);
 
     return app.exec();
 }

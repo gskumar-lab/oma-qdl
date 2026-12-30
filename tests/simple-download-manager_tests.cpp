@@ -876,20 +876,6 @@ esac
         textCombo->setProperty("currentIndex", 1);
         QCOMPARE(theme.textSize(), 14);
 
-        // The checkbox switches between Omarchy and the default theme.
-        auto *themeCheck = itemNamed(content, "themeFollowCheck");
-        QVERIFY(themeCheck);
-        QCOMPARE(themeCheck->property("checked").toBool(), true);
-        QCOMPARE(theme.accent(), QString("#112233"));
-        click(themeCheck);
-        QCOMPARE(theme.followOmarchy(), false);
-        QCOMPARE(theme.accent(), QString("#FFD60A"));
-        QCOMPARE(themeCheck->property("checked").toBool(), false);
-        click(themeCheck);
-        QCOMPARE(theme.followOmarchy(), true);
-        QCOMPARE(theme.accent(), QString("#112233"));
-        QCOMPARE(themeCheck->property("checked").toBool(), true);
-
         qunsetenv("SDM_OPEN");
         qunsetenv("SDM_SCRIPT");
     }
@@ -1098,7 +1084,7 @@ esac
         QTest::qWait(50);
         QVERIFY(urlField->hasActiveFocus());
         QVERIFY(!searchField->hasActiveFocus());
-        QCOMPARE(root->property("helpVisible").toBool(), false);
+        QCOMPARE(root->property("settingsDialogVisible").toBool(), false);
         QVERIFY(urlField->property("text").toString().startsWith(url));
 
         // The same keys still work once focus leaves a text field.
@@ -1107,10 +1093,10 @@ esac
         QVERIFY(quitShortcut->property("enabled").toBool());
         QTest::keyClick(window, Qt::Key_Question);
         QTest::qWait(50);
-        QCOMPARE(root->property("helpVisible").toBool(), true);
+        QCOMPARE(root->property("settingsDialogVisible").toBool(), true);
         QTest::keyClick(window, Qt::Key_Escape);
         QTest::qWait(50);
-        QCOMPARE(root->property("helpVisible").toBool(), false);
+        QCOMPARE(root->property("settingsDialogVisible").toBool(), false);
 
         // Escape also closes the media dialog.
         QVERIFY(QMetaObject::invokeMethod(root, "openMediaDialog"));
@@ -1153,6 +1139,12 @@ esac
         window->requestActivate();
         QTest::qWait(200);
 
+        QCOMPARE(theme.textSize(), 14);
+        QTest::keyClick(window, Qt::Key_Plus, Qt::ControlModifier);
+        QTest::qWait(50);
+        QCOMPARE(theme.textSize(), 16);
+        QTest::keyClick(window, Qt::Key_0, Qt::ControlModifier);
+        QTest::qWait(50);
         QCOMPARE(theme.textSize(), 14);
         QTest::keyClick(window, Qt::Key_Plus, Qt::ControlModifier);
         QTest::qWait(50);
@@ -1204,8 +1196,6 @@ esac
             auto *statusLabel = itemNamed(content, "statusLabel");
             auto *textSizeLabel = itemNamed(content, "textSizeLabel");
             auto *textSizeCombo = itemNamed(content, "textSizeCombo");
-            auto *themeFollowCheck = itemNamed(content, "themeFollowCheck");
-            auto *helpButton = itemNamed(content, "helpButton");
             auto *limitLabel = itemNamed(content, "limitLabel");
             auto *limitField = itemNamed(content, "limitField");
             auto *applyLimitButton = itemNamed(content, "applyLimitButton");
@@ -1215,7 +1205,7 @@ esac
             auto *preset2M = itemNamed(content, "presetLimit2M");
             auto *preset5M = itemNamed(content, "presetLimit5M");
 
-            const QList<QQuickItem *> row1 = {statusDot, statusLabel, textSizeLabel, textSizeCombo, themeFollowCheck, helpButton};
+            const QList<QQuickItem *> row1 = {statusDot, statusLabel, textSizeLabel, textSizeCombo};
             const QList<QQuickItem *> row2 = {limitLabel, limitField, applyLimitButton, presetBox};
             const QList<QQuickItem *> presets = {presetUnlimited, preset1M, preset2M, preset5M};
 
@@ -1229,7 +1219,6 @@ esac
 
             // Equal-height footer boxes across both rows.
             QCOMPARE(textSizeCombo->height(), limitField->height());
-            QCOMPARE(helpButton->height(), textSizeCombo->height());
             QCOMPARE(applyLimitButton->height(), limitField->height());
             QCOMPARE(presetBox->height(), limitField->height());
 
@@ -1572,6 +1561,15 @@ esac
         QCOMPARE(backend.missingOptionalCount(), 3);
         QVERIFY(backend.dependenciesReady());
 
+        // Outdated yt-dlp (pre-2026) is flagged when checkDependencyVersions runs.
+        QVERIFY(write(binDir.filePath("yt-dlp"), "#!/bin/sh\necho 2025.10.22\n"));
+        QVERIFY(QFile::setPermissions(binDir.filePath("yt-dlp"),
+                                      QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QMetaObject::invokeMethod(&backend, "updateYtDlpVersionInfo", Qt::DirectConnection,
+                                  Q_ARG(QString, "2025.10.22"), Q_ARG(QString, "2026.12.13"));
+        QCOMPARE(backend.outdatedCount(), 1);
+        QCOMPARE(backend.dependencyReport().value("data").toObject().value("outdatedCount").toInt(), 1);
+
         qputenv("PATH", originalPath);
     }
 
@@ -1617,6 +1615,326 @@ esac
         QTest::qWait(50);
         click(closeButton);
         QTRY_VERIFY(!depsDialog->isVisible());
+
+        qunsetenv("SDM_SCRIPT");
+    }
+
+    void qmlUrlClearAndDependencyBanner()
+    {
+        const QByteArray originalPath = qgetenv("PATH");
+        QTemporaryDir emptyBin;
+        QVERIFY(emptyBin.isValid());
+        qputenv("PATH", emptyBin.path().toUtf8());
+
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        QVERIFY(write(script, QByteArray("#!/bin/sh\n"
+                                         "echo '{\"ok\":true,\"data\":{\"active\":[],\"queue\":[],\"limit\":\"0\",\"history\":[],\"completed\":[]}}'\n")));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("SDM_SCRIPT", script.toUtf8());
+
+        Translator translator("/nonexistent", QDir::currentPath() + "/../../src/i18n");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl::fromLocalFile(QFileInfo("../../src/Main.qml").absoluteFilePath()));
+        QVERIFY2(!engine.rootObjects().isEmpty(), "Main.qml failed to load");
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->setWidth(960);
+        window->setHeight(700);
+        window->show();
+        QTest::qWait(100);
+
+        QQuickItem *content = window->contentItem();
+        auto *banner = itemNamed(content, "dependencyBanner");
+        auto *urlField = itemNamed(content, "urlField");
+        auto *pasteButton = itemNamed(content, "pasteButton");
+        auto *clearUrlButton = itemNamed(content, "clearUrlButton");
+        QVERIFY(banner);
+        QVERIFY(urlField);
+        QVERIFY(pasteButton);
+        QVERIFY(clearUrlButton);
+
+        QVERIFY(banner->isVisible());
+        QVERIFY(pasteButton->isVisible());
+        QVERIFY(!clearUrlButton->isVisible());
+
+        urlField->setProperty("text", "https://example.org/file.zip");
+        QTRY_VERIFY(!pasteButton->isVisible());
+        QTRY_VERIFY(clearUrlButton->isVisible());
+
+        click(clearUrlButton);
+        QTRY_COMPARE(urlField->property("text").toString(), QString());
+        QTRY_VERIFY(pasteButton->isVisible());
+
+        qputenv("PATH", originalPath);
+        qunsetenv("SDM_SCRIPT");
+    }
+
+    void backendPersistsSettingsAndPassesEnv()
+    {
+        const QByteArray originalConfig = qgetenv("XDG_CONFIG_HOME");
+        QTemporaryDir cfgDir;
+        QVERIFY(cfgDir.isValid());
+        qputenv("XDG_CONFIG_HOME", cfgDir.path().toUtf8());
+
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        const QString envDump = dir.filePath("env.txt");
+        QVERIFY(write(script, QByteArray("#!/bin/sh\n"
+                                         "printf '%s|%s|%s|%s\\n' \"$QDL_DOWNLOAD_DIR\" \"$QDL_MAX_CONCURRENT\" \"$QDL_COOKIES_BROWSER\" \"$QDL_PROXY_URL\" > \"") +
+                                  envDump.toUtf8() + QByteArray("\"\n"
+                                         "echo '{\"ok\":true,\"data\":{\"active\":[],\"queue\":[],\"limit\":\"0\",\"history\":[],\"completed\":[]}}'\n")));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("SDM_SCRIPT", script.toUtf8());
+
+        {
+            Backend backend;
+            QCOMPARE(backend.defaultDownloadDir(), QString("~/Downloads"));
+            QCOMPARE(backend.maxConcurrentDownloads(), 3);
+            QCOMPARE(backend.cookiesBrowser(), QString("none"));
+            QCOMPARE(backend.proxyUrl(), QString());
+
+            backend.setDefaultDownloadDir("~/Videos/Downloads");
+            backend.setMaxConcurrentDownloads(6);
+            backend.setCookiesBrowser("firefox");
+            backend.setProxyUrl("http://127.0.0.1:8080");
+
+            QString err;
+            backend.command({"--json", "snapshot"}, &err);
+            QVERIFY(err.isEmpty());
+        }
+
+        // Reloading Backend reads the persisted QSettings values.
+        Backend reloaded;
+        QCOMPARE(reloaded.defaultDownloadDir(), QString("~/Videos/Downloads"));
+        QCOMPARE(reloaded.maxConcurrentDownloads(), 6);
+        QCOMPARE(reloaded.cookiesBrowser(), QString("firefox"));
+        QCOMPARE(reloaded.proxyUrl(), QString("http://127.0.0.1:8080"));
+
+        QFile dumpFile(envDump);
+        QVERIFY(dumpFile.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(dumpFile.readAll()).trimmed(),
+                 QString("~/Videos/Downloads|6|firefox|http://127.0.0.1:8080"));
+
+        reloaded.resetSettings();
+        QCOMPARE(reloaded.defaultDownloadDir(), QString("~/Downloads"));
+        QCOMPARE(reloaded.maxConcurrentDownloads(), 3);
+
+        if (originalConfig.isEmpty())
+            qunsetenv("XDG_CONFIG_HOME");
+        else
+            qputenv("XDG_CONFIG_HOME", originalConfig);
+        qunsetenv("SDM_SCRIPT");
+    }
+
+    void qmlSettingsDialogAndTypeBadges()
+    {
+        const QByteArray originalConfig = qgetenv("XDG_CONFIG_HOME");
+        QTemporaryDir cfgDir;
+        QVERIFY(cfgDir.isValid());
+        qputenv("XDG_CONFIG_HOME", cfgDir.path().toUtf8());
+
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        QVERIFY(write(script, QByteArray("#!/bin/sh\n"
+                                         "echo '{\"ok\":true,\"data\":{\"active\":[{\"id\":\"1\",\"kind\":\"yt\",\"name\":\"video.mp4\",\"progress\":50,\"total\":100,\"speed\":\"1M\",\"eta\":\"10s\"}],\"queue\":[],\"limit\":\"0\",\"history\":[],\"completed\":[]}}'\n")));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("SDM_SCRIPT", script.toUtf8());
+
+        Translator translator("/nonexistent", QDir::currentPath() + "/../../src/i18n");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl::fromLocalFile(QFileInfo("../../src/Main.qml").absoluteFilePath()));
+        QVERIFY2(!engine.rootObjects().isEmpty(), "Main.qml failed to load");
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->setWidth(960);
+        window->setHeight(700);
+        window->show();
+        QTRY_COMPARE(backend.active().size(), 1);
+
+        QQuickItem *content = window->contentItem();
+        auto *badge = itemNamed(content, "activeTypeBadge");
+        QVERIFY(badge);
+        QCOMPARE(badge->property("typeLabel").toString(), QString("yt-dlp"));
+
+        auto *settingsButton = itemNamed(content, "settingsButton");
+        auto *settingsDialog = itemNamed(content, "settingsDialog");
+        auto *settingsDirField = itemNamed(content, "settingsDirField");
+        auto *saveButton = itemNamed(content, "saveSettingsButton");
+        QVERIFY(settingsButton);
+        QVERIFY(settingsDialog);
+        QVERIFY(settingsDirField);
+        QVERIFY(saveButton);
+        QVERIFY(!settingsDialog->isVisible());
+
+        click(settingsButton);
+        QTRY_VERIFY(settingsDialog->isVisible());
+        settingsDirField->setProperty("text", "~/Music/Saved");
+        click(saveButton);
+        QTRY_VERIFY(!settingsDialog->isVisible());
+        QCOMPARE(backend.defaultDownloadDir(), QString("~/Music/Saved"));
+
+        if (originalConfig.isEmpty())
+            qunsetenv("XDG_CONFIG_HOME");
+        else
+            qputenv("XDG_CONFIG_HOME", originalConfig);
+        qunsetenv("SDM_SCRIPT");
+    }
+
+    void qmlCloseConfirmAndFolderSignals()
+    {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        QVERIFY(write(script, QByteArray("#!/bin/sh\n"
+                                         "echo '{\"ok\":true,\"data\":{\"active\":[{\"id\":\"1\",\"kind\":\"aria2\",\"name\":\"ubuntu.iso\",\"progress\":25,\"total\":100,\"speed\":\"2M\",\"eta\":\"30s\"}],\"queue\":[],\"limit\":\"0\",\"history\":[],\"completed\":[]}}'\n")));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("SDM_SCRIPT", script.toUtf8());
+
+        Translator translator("/nonexistent", QDir::currentPath() + "/../../src/i18n");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl::fromLocalFile(QFileInfo("../../src/Main.qml").absoluteFilePath()));
+        QVERIFY2(!engine.rootObjects().isEmpty(), "Main.qml failed to load");
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->setWidth(960);
+        window->setHeight(700);
+        window->show();
+        QTRY_COMPARE(backend.active().size(), 1);
+
+        QQuickItem *content = window->contentItem();
+        auto *closeDialog = itemNamed(content, "closeConfirmDialog");
+        auto *cancelClose = itemNamed(content, "cancelCloseConfirmButton");
+        QVERIFY(closeDialog);
+        QVERIFY(cancelClose);
+        QVERIFY(!closeDialog->isVisible());
+
+        // Attempting to close while downloads are active opens the confirmation sheet.
+        window->close();
+        QTRY_VERIFY(closeDialog->isVisible());
+        click(cancelClose);
+        QTRY_VERIFY(!closeDialog->isVisible());
+
+        // Portal folderPicked updates the target directory fields.
+        emit backend.folderPicked("settings", "/tmp/custom-downloads");
+        auto *settingsButton = itemNamed(content, "settingsButton");
+        QVERIFY(settingsButton);
+        click(settingsButton);
+        auto *settingsDirField = itemNamed(content, "settingsDirField");
+        QVERIFY(settingsDirField);
+        // openSettingsDialog resets to backend.defaultDownloadDir; verify folderPicked updates it while open.
+        emit backend.folderPicked("settings", "/tmp/custom-downloads");
+        QTRY_COMPARE(settingsDirField->property("text").toString(), QString("/tmp/custom-downloads"));
+
+        // Verify checkUpdatesButton exists in Settings.
+        QVERIFY(itemNamed(content, "checkUpdatesButton"));
+        QVERIFY(itemNamed(content, "browseSettingsDirButton"));
+
+        qunsetenv("SDM_SCRIPT");
+    }
+
+    void backendHandlesCustomUriScheme()
+    {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        const QString argsDump = dir.filePath("uri_args.txt");
+        QVERIFY(write(script, QByteArray("#!/bin/sh\n"
+                                         "printf '%s\\n' \"$*\" >> \"") +
+                                  argsDump.toUtf8() + QByteArray("\"\n"
+                                         "echo '{\"ok\":true,\"data\":{\"active\":[],\"queue\":[],\"limit\":\"0\",\"history\":[],\"completed\":[]}}'\n")));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("SDM_SCRIPT", script.toUtf8());
+
+        Backend backend;
+        backend.handleUri("simple-download-manager://add?url=https%3A%2F%2Fexample.org%2Ffile.iso");
+        backend.handleUri("simple-download-manager://media?url=https%3A%2F%2Fexample.org%2Fwatch%3Fv%3D1");
+
+        QFile dump(argsDump);
+        QVERIFY(dump.open(QIODevice::ReadOnly));
+        const QString logged = QString::fromUtf8(dump.readAll());
+        QVERIFY(logged.contains("--json add https://example.org/file.iso"));
+        QVERIFY(logged.contains("--json media https://example.org/watch?v=1"));
+
+        qunsetenv("SDM_SCRIPT");
+    }
+
+    void qmlExtensionHelpDialogOpensFromHelp()
+    {
+        QTemporaryDir dir;
+        const QString script = dir.filePath("downloader.sh");
+        QVERIFY(write(script, QByteArray("#!/bin/sh\n"
+                                         "echo '{\"ok\":true,\"data\":{\"active\":[],\"queue\":[],\"limit\":\"0\",\"history\":[],\"completed\":[]}}'\n")));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("SDM_SCRIPT", script.toUtf8());
+
+        Translator translator("/nonexistent", QDir::currentPath() + "/../../src/i18n");
+        Theme theme(dir.path());
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl::fromLocalFile(QFileInfo("../../src/Main.qml").absoluteFilePath()));
+        QVERIFY2(!engine.rootObjects().isEmpty(), "Main.qml failed to load");
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->setWidth(960);
+        window->setHeight(700);
+        window->show();
+        QTest::qWait(100);
+
+        QVERIFY(!backend.extensionFolderPath().isEmpty());
+        QVERIFY(!backend.troubleshootingLog().isEmpty());
+
+        QQuickItem *content = window->contentItem();
+        auto *settingsButton = itemNamed(content, "settingsButton");
+        auto *settingsTabs = itemNamed(content, "settingsTabs");
+        auto *helpExtButton = itemNamed(content, "helpExtensionButton");
+        auto *extDialog = itemNamed(content, "extensionDialog");
+        auto *closeExtButton = itemNamed(content, "closeExtensionDialogButton");
+        auto *logArea = itemNamed(content, "troubleshootingLogArea");
+        QVERIFY(settingsButton);
+        QVERIFY(settingsTabs);
+        QVERIFY(helpExtButton);
+        QVERIFY(extDialog);
+        QVERIFY(closeExtButton);
+        QVERIFY(logArea);
+        QVERIFY(!extDialog->isVisible());
+
+        click(settingsButton);
+        QTRY_VERIFY(settingsTabs->isVisible());
+        settingsTabs->setProperty("currentIndex", 2);
+        QTRY_VERIFY(logArea->isVisible());
+        QVERIFY(!logArea->property("text").toString().isEmpty());
+
+        settingsTabs->setProperty("currentIndex", 1);
+        QTRY_VERIFY(helpExtButton->isVisible());
+        click(helpExtButton);
+        QTRY_VERIFY(extDialog->isVisible());
+        click(closeExtButton);
+        QTRY_VERIFY(!extDialog->isVisible());
+
+        // mediaOptionsRequested opens Media dialog pre-filled with the requested URL.
+        QObject *root = engine.rootObjects().first();
+        emit backend.mediaOptionsRequested("https://example.org/watch?v=ext123");
+        QTRY_VERIFY(root->property("mediaDialogVisible").toBool());
+        auto *mediaUrl = itemNamed(content, "mediaUrlField");
+        QVERIFY(mediaUrl);
+        QCOMPARE(mediaUrl->property("text").toString(), QString("https://example.org/watch?v=ext123"));
 
         qunsetenv("SDM_SCRIPT");
     }

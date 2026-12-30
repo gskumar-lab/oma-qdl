@@ -6,6 +6,12 @@ TabButton {
     id: tab
     implicitWidth: Math.max(72, label.implicitWidth + 26)
     implicitHeight: 44
+    hoverEnabled: true
+
+    HoverHandler {
+        enabled: tab.enabled
+        cursorShape: Qt.PointingHandCursor
+    }
 
     background: Rectangle {
         color: "transparent"

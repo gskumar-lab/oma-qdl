@@ -3,11 +3,15 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QObject>
+#include <QProcessEnvironment>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 
+class PortalPicker;
+class QNetworkAccessManager;
 class QProcess;
+class QTcpServer;
 class QTimer;
 
 // Owns all state and work. The shell script does the actual downloading;
@@ -25,9 +29,25 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList dependencies READ dependencies NOTIFY dependenciesChanged)
     Q_PROPERTY(int missingRequiredCount READ missingRequiredCount NOTIFY dependenciesChanged)
     Q_PROPERTY(int missingOptionalCount READ missingOptionalCount NOTIFY dependenciesChanged)
+    Q_PROPERTY(int outdatedCount READ outdatedCount NOTIFY dependenciesChanged)
     Q_PROPERTY(bool dependenciesReady READ dependenciesReady NOTIFY dependenciesChanged)
     Q_PROPERTY(bool installingDependencies READ installingDependencies NOTIFY installingDependenciesChanged)
     Q_PROPERTY(QString dependencyInstallCommand READ dependencyInstallCommand CONSTANT)
+    Q_PROPERTY(QString defaultDownloadDir READ defaultDownloadDir WRITE setDefaultDownloadDir NOTIFY settingsChanged)
+    Q_PROPERTY(int maxConcurrentDownloads READ maxConcurrentDownloads WRITE setMaxConcurrentDownloads NOTIFY settingsChanged)
+    Q_PROPERTY(QString cookiesBrowser READ cookiesBrowser WRITE setCookiesBrowser NOTIFY settingsChanged)
+    Q_PROPERTY(QString proxyUrl READ proxyUrl WRITE setProxyUrl NOTIFY settingsChanged)
+    Q_PROPERTY(bool finishInBackground READ finishInBackground WRITE setFinishInBackground NOTIFY finishInBackgroundChanged)
+    Q_PROPERTY(QString appVersion READ appVersion CONSTANT)
+    Q_PROPERTY(QString latestVersion READ latestVersion NOTIFY updateStateChanged)
+    Q_PROPERTY(bool updateAvailable READ updateAvailable NOTIFY updateStateChanged)
+    Q_PROPERTY(bool checkingUpdate READ checkingUpdate NOTIFY updateStateChanged)
+    Q_PROPERTY(bool updatingApp READ updatingApp NOTIFY updateStateChanged)
+    Q_PROPERTY(bool updateInstalled READ updateInstalled NOTIFY updateStateChanged)
+    Q_PROPERTY(QString updateStatus READ updateStatus NOTIFY updateStateChanged)
+    Q_PROPERTY(QString extensionFolderPath READ extensionFolderPath CONSTANT)
+    Q_PROPERTY(QString troubleshootingLog READ troubleshootingLog NOTIFY troubleshootingLogChanged)
+    Q_PROPERTY(QString logFilePath READ logFilePath CONSTANT)
 
 public:
     explicit Backend(QObject *parent = nullptr);
@@ -44,10 +64,28 @@ public:
     QVariantList dependencies() const { return m_dependencies; }
     int missingRequiredCount() const { return m_missingRequiredCount; }
     int missingOptionalCount() const { return m_missingOptionalCount; }
+    int outdatedCount() const { return m_outdatedCount; }
     bool dependenciesReady() const { return m_missingRequiredCount == 0; }
     bool installingDependencies() const { return m_installingDependencies; }
     QString dependencyInstallCommand() const;
     QJsonObject dependencyReport() const;
+    QString defaultDownloadDir() const { return m_defaultDownloadDir; }
+    void setDefaultDownloadDir(const QString &dir);
+    int maxConcurrentDownloads() const { return m_maxConcurrentDownloads; }
+    void setMaxConcurrentDownloads(int count);
+    QString cookiesBrowser() const { return m_cookiesBrowser; }
+    void setCookiesBrowser(const QString &browser);
+    QString proxyUrl() const { return m_proxyUrl; }
+    void setProxyUrl(const QString &url);
+    bool finishInBackground() const { return m_finishInBackground; }
+    void setFinishInBackground(bool enabled);
+    QString appVersion() const;
+    QString latestVersion() const { return m_latestVersion; }
+    bool updateAvailable() const { return m_updateAvailable; }
+    bool checkingUpdate() const { return m_checkingUpdate; }
+    bool updatingApp() const { return m_updatingApp; }
+    bool updateInstalled() const { return m_updateInstalled; }
+    QString updateStatus() const { return m_updateStatus; }
 
     // Full JSON envelope, used by the command-line interface.
     QJsonObject command(const QStringList &args, QString *error = nullptr, int timeoutMs = 15000);
@@ -83,6 +121,21 @@ public:
     Q_INVOKABLE QString localFilePath(const QUrl &url) const;
     Q_INVOKABLE void verifyDependencies();
     Q_INVOKABLE void installMissingDependencies();
+    Q_INVOKABLE void updateYtDlp();
+    Q_INVOKABLE void resetSettings();
+    Q_INVOKABLE bool chooseFolder(const QString &target, const QString &currentPath);
+    Q_INVOKABLE bool chooseTorrentFile(const QString &currentPath);
+    Q_INVOKABLE void pauseAllAndQuit();
+    Q_INVOKABLE void checkForUpdates(bool automatic = false);
+    Q_INVOKABLE void applyAppUpdate();
+    Q_INVOKABLE void restartApp();
+    Q_INVOKABLE void handleUri(const QString &uri);
+    Q_INVOKABLE QString extensionFolderPath() const;
+    Q_INVOKABLE void openExtensionFolder();
+    QString troubleshootingLog() const;
+    QString logFilePath() const;
+    Q_INVOKABLE void clearTroubleshootingLog();
+    Q_INVOKABLE void openLogFolder();
 
 signals:
     void activeChanged();
@@ -94,6 +147,14 @@ signals:
     void busyChanged();
     void dependenciesChanged();
     void installingDependenciesChanged();
+    void settingsChanged();
+    void finishInBackgroundChanged();
+    void backgroundWorkFinished();
+    void folderPicked(const QString &target, const QString &path);
+    void torrentPicked(const QString &path);
+    void updateStateChanged();
+    void troubleshootingLogChanged();
+    void mediaOptionsRequested(const QString &url);
     void formatsReady(const QVariantList &formats);
     void formatsFailed(const QString &error);
     void taskFinished(const QString &text);
@@ -110,10 +171,23 @@ private:
     void setStatus(const QString &message);
     void setBusy(bool busy);
     void setInstallingDependencies(bool installing);
+    void loadSettings();
+    void saveSettings() const;
+    QProcessEnvironment scriptEnvironment() const;
+    void runPrivilegedScript(const QStringList &scriptArgs, const QString &runningMessage,
+                             const QString &successMessage, const QString &failureMessage);
     void scanDependencies();
+    void logMessage(const QString &message);
+    void startBridgeServer();
+    void checkDependencyVersions();
     void launch(const QString &target);
     QString resolveCompletedPath(const QVariantMap &item) const;
     static QString logValue(const QString &text);
+
+private slots:
+    void updateYtDlpVersionInfo(const QString &installedVersion, const QString &latestVersion);
+
+private:
 
     QVariantList m_active;
     QVariantList m_queue;
@@ -133,6 +207,27 @@ private:
     QVariantList m_dependencies;
     int m_missingRequiredCount = 0;
     int m_missingOptionalCount = 0;
+    int m_outdatedCount = 0;
     bool m_installingDependencies = false;
     QProcess *m_depsInstallProcess = nullptr;
+    QProcess *m_ytdlpVersionProcess = nullptr;
+    QNetworkAccessManager *m_network = nullptr;
+    QString m_installedYtDlpVersion;
+    QString m_latestYtDlpVersion;
+    QString m_defaultDownloadDir = QStringLiteral("~/Downloads");
+    int m_maxConcurrentDownloads = 3;
+    QString m_cookiesBrowser = QStringLiteral("none");
+    QString m_proxyUrl;
+    qint64 m_lastUpdateCheck = 0;
+    bool m_finishInBackground = false;
+    PortalPicker *m_portalPicker = nullptr;
+    QString m_latestVersion;
+    bool m_updateAvailable = false;
+    bool m_checkingUpdate = false;
+    bool m_updatingApp = false;
+    bool m_updateInstalled = false;
+    QString m_updateStatus;
+    QProcess *m_updateProcess = nullptr;
+    QTcpServer *m_bridgeServer = nullptr;
+    QStringList m_logs;
 };

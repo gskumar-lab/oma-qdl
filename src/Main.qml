@@ -36,13 +36,47 @@ ApplicationWindow {
     // setting affects labels, dense rows, fields, and dialogs consistently.
     font.pixelSize: fs(14)
 
-    property bool helpVisible: false
     property bool mediaDialogVisible: false
     property bool depsDialogVisible: false
-    property bool formatsBusy: false
-    property var videoFormats: []
-    property var audioFormats: []
-    property string mediaError: ""
+    property bool settingsDialogVisible: false
+    property bool closeConfirmVisible: false
+    property bool extensionDialogVisible: false
+    property bool allowQuit: false
+
+    onClosing: function(close) {
+        if (!win.allowQuit && backend.active.length > 0) {
+            close.accepted = false
+            win.closeConfirmVisible = true
+        }
+    }
+
+    function activeTypeLabel(item) {
+        if (!item) return "HTTP"
+        if (item.kind === "yt") return "yt-dlp"
+        var name = String(item.name || "")
+        var info = String(item.info || "")
+        if (name.indexOf("magnet:") === 0 || info.toLowerCase().indexOf("magnet") >= 0) return "Magnet"
+        if (/\.torrent$/i.test(name)) return "Torrent"
+        return "HTTP"
+    }
+
+    function queueTypeLabel(item) {
+        if (!item) return "HTTP"
+        if (item.kind === "ytjob") return "yt-dlp"
+        var detail = String(item.detail || "")
+        var label = String(item.label || "")
+        if (detail.indexOf("magnet:") === 0) return "Magnet"
+        if (/\.torrent$/i.test(detail) || /\.torrent$/i.test(label)) return "Torrent"
+        return "HTTP"
+    }
+
+    function textTypeLabel(text) {
+        var s = String(text || "")
+        if (s.indexOf("magnet:") >= 0) return "Magnet"
+        if (/\.torrent(\s|$)/i.test(s)) return "Torrent"
+        if (/youtube\.com|youtu\.be|vimeo\.com|soundcloud\.com|twitch\.tv/i.test(s)) return "yt-dlp"
+        return "HTTP"
+    }
     property string completionMessage: ""
 
     property var selectedActive: ({})
@@ -63,7 +97,7 @@ ApplicationWindow {
     // typing a URL, a folder, a speed, or a filter.
     function typing() {
         return urlField.activeFocus || searchField.activeFocus || limitField.activeFocus
-                || mediaUrlField.activeFocus || dirField.activeFocus
+                || mediaDialog.typing || settingsDialog.typing
     }
 
     function fs(size) { return Math.max(9, Math.round(size * textScale)) }
@@ -451,70 +485,38 @@ ApplicationWindow {
     }
 
     function openMediaDialog() {
-        mediaUrlField.text = urlField.text
-        videoFormats = []
-        audioFormats = []
-        mediaError = ""
-        formatsBusy = false
-        playlistBox.checked = false
-        subsBox.checked = false
-        chaptersBox.checked = false
-        descriptionBox.checked = false
-        dirField.text = "~/Downloads"
-        videoCombo.currentIndex = -1
-        audioCombo.currentIndex = -1
-        win.helpVisible = false
+        openMediaDialogWithUrl(urlField.text)
+    }
+
+    function openMediaDialogWithUrl(initialUrl) {
+        mediaDialog.resetForOpen(initialUrl, backend.defaultDownloadDir)
         win.depsDialogVisible = false
+        win.settingsDialogVisible = false
+        win.extensionDialogVisible = false
         mediaDialogVisible = true
-        // The dialog is keyboard-first too: land in the URL field so the user
-        // can paste or type immediately without reaching for the mouse.
-        Qt.callLater(function () { mediaUrlField.forceActiveFocus() })
     }
 
     function openDepsDialog() {
-        win.helpVisible = false
         win.mediaDialogVisible = false
+        win.settingsDialogVisible = false
+        win.extensionDialogVisible = false
         backend.verifyDependencies()
         win.depsDialogVisible = true
     }
 
-    function applyFormats(all) {
-        var videos = [], audios = []
-        for (var i = 0; i < all.length; ++i) {
-            if (all[i].kind === "video") videos.push(all[i])
-            else if (all[i].kind === "audio") audios.push(all[i])
-        }
-        videoFormats = videos
-        audioFormats = audios
-        // Keep the pickers on "Best available". Otherwise the first row would
-        // be chosen implicitly, which is not necessarily yt-dlp's best format.
-        videoCombo.currentIndex = -1
-        audioCombo.currentIndex = -1
+    function openSettingsDialog(tabIndex) {
+        win.mediaDialogVisible = false
+        win.depsDialogVisible = false
+        win.extensionDialogVisible = false
+        settingsDialog.loadFromBackend(tabIndex)
+        win.settingsDialogVisible = true
     }
 
-    function fetchMediaFormats() {
-        if (mediaUrlField.text.trim() === "") {
-            mediaError = qsTr("Enter a URL first")
-            return
-        }
-        mediaError = ""
-        formatsBusy = true
-        backend.fetchFormats(mediaUrlField.text.trim(), playlistBox.checked)
-    }
-
-    function startMedia() {
-        if (mediaUrlField.text.trim() === "") {
-            mediaError = qsTr("Enter a URL first")
-            return
-        }
-        var video = videoCombo.currentIndex >= 0 ? videoCombo.currentValue : ""
-        var audio = audioCombo.currentIndex >= 0 ? audioCombo.currentValue : ""
-        backend.addMediaOptions(mediaUrlField.text.trim(), playlistBox.checked,
-                                video, audio, subsBox.checked, chaptersBox.checked,
-                                descriptionBox.checked, dirField.text.trim())
-        urlField.text = ""
-        mediaUrlField.text = ""
-        mediaDialogVisible = false
+    function openExtensionDialog() {
+        win.mediaDialogVisible = false
+        win.depsDialogVisible = false
+        win.settingsDialogVisible = false
+        win.extensionDialogVisible = true
     }
 
     Connections {
@@ -523,16 +525,8 @@ ApplicationWindow {
         function onQueueChanged() { win.syncAfterRefresh() }
         function onHistoryChanged() { win.syncAfterRefresh() }
         function onCompletedChanged() { win.syncAfterRefresh() }
-        function onFormatsReady(formats) {
-            formatsBusy = false
-            win.applyFormats(formats)
-        }
-        function onFormatsFailed(message) {
-            formatsBusy = false
-            videoFormats = []
-            audioFormats = []
-            mediaError = message
-        }
+        function onFormatsReady(formats) { mediaDialog.applyFormats(formats) }
+        function onFormatsFailed(message) { mediaDialog.setFormatsFailed(message) }
         function onTaskFinished(text) {
             win.completionMessage = text
             completionTimer.restart()
@@ -542,12 +536,26 @@ ApplicationWindow {
             if (!limitField.activeFocus)
                 limitField.text = win.limitText(backend.speedLimit)
         }
-    }
-
-    Connections {
-        target: theme
-        function onChanged() {
-            themeFollowCheck.checked = theme.followOmarchy
+        function onFolderPicked(target, path) {
+            if (target === "media")
+                mediaDialog.setFolderPath(path)
+            else if (target === "settings")
+                settingsDialog.setFolderPath(path)
+        }
+        function onTorrentPicked(path) {
+            urlField.text = path
+            urlField.forceActiveFocus()
+            urlField.cursorPosition = urlField.length
+        }
+        function onBackgroundWorkFinished() {
+            win.allowQuit = true
+            Qt.quit()
+        }
+        function onMediaOptionsRequested(url) {
+            win.openMediaDialogWithUrl(url)
+            win.show()
+            win.raise()
+            win.requestActivate()
         }
     }
 
@@ -575,8 +583,14 @@ ApplicationWindow {
         objectName: "helpShortcut"
         sequence: "?"
         context: Qt.ApplicationShortcut
-        enabled: !mediaDialogVisible && !depsDialogVisible && !win.typing()
-        onActivated: win.helpVisible = !win.helpVisible
+        enabled: !mediaDialogVisible && !depsDialogVisible && !settingsDialogVisible && !closeConfirmVisible && !extensionDialogVisible && !win.typing()
+        onActivated: win.openSettingsDialog(1)
+    }
+    Shortcut {
+        objectName: "settingsShortcut"
+        sequence: "Ctrl+,"
+        context: Qt.ApplicationShortcut
+        onActivated: win.settingsDialogVisible ? (win.settingsDialogVisible = false) : win.openSettingsDialog(0)
     }
     Shortcut {
         sequence: "Ctrl+M"
@@ -587,14 +601,18 @@ ApplicationWindow {
         objectName: "escapeShortcut"
         sequence: "Escape"
         context: Qt.ApplicationShortcut
-        enabled: win.helpVisible || win.mediaDialogVisible || win.depsDialogVisible
+        enabled: win.mediaDialogVisible || win.depsDialogVisible || win.settingsDialogVisible || win.closeConfirmVisible || win.extensionDialogVisible
         onActivated: {
-            if (win.mediaDialogVisible)
+            if (win.closeConfirmVisible)
+                win.closeConfirmVisible = false
+            else if (win.extensionDialogVisible)
+                win.extensionDialogVisible = false
+            else if (win.mediaDialogVisible)
                 win.mediaDialogVisible = false
             else if (win.depsDialogVisible)
                 win.depsDialogVisible = false
             else
-                win.helpVisible = false
+                win.settingsDialogVisible = false
         }
     }
     Shortcut {
@@ -602,7 +620,12 @@ ApplicationWindow {
         sequence: "Q"
         context: Qt.ApplicationShortcut
         enabled: !win.typing()
-        onActivated: Qt.quit()
+        onActivated: {
+            if (backend.active.length > 0)
+                win.closeConfirmVisible = true
+            else
+                Qt.quit()
+        }
     }
     Shortcut {
         sequence: "Ctrl+L"
@@ -611,27 +634,33 @@ ApplicationWindow {
     }
     Shortcut {
         objectName: "textSizeIncreaseShortcut"
-        sequences: ["Ctrl++", "Ctrl+="]
+        sequences: ["Ctrl++", "Ctrl+=", "Ctrl+Num++"]
         context: Qt.ApplicationShortcut
         onActivated: theme.textSize = Math.min(18, theme.textSize + 2)
     }
     Shortcut {
         objectName: "textSizeDecreaseShortcut"
-        sequence: "Ctrl+-"
+        sequences: ["Ctrl+-", "Ctrl+Num+-"]
         context: Qt.ApplicationShortcut
         onActivated: theme.textSize = Math.max(12, theme.textSize - 2)
+    }
+    Shortcut {
+        objectName: "textSizeResetShortcut"
+        sequences: ["Ctrl+0", "Ctrl+Num+0"]
+        context: Qt.ApplicationShortcut
+        onActivated: theme.textSize = 14
     }
     Shortcut {
         objectName: "filterShortcut"
         sequence: "/"
         context: Qt.ApplicationShortcut
-        enabled: !mediaDialogVisible && !win.helpVisible && !win.depsDialogVisible && !win.typing()
+        enabled: !mediaDialogVisible && !win.depsDialogVisible && !win.settingsDialogVisible && !win.closeConfirmVisible && !win.extensionDialogVisible && !win.typing()
         onActivated: searchField.forceActiveFocus()
     }
     Shortcut {
         sequence: "Space"
         context: Qt.ApplicationShortcut
-        enabled: !win.helpVisible && !mediaDialogVisible && !win.depsDialogVisible && !win.typing()
+        enabled: !mediaDialogVisible && !win.depsDialogVisible && !win.settingsDialogVisible && !win.closeConfirmVisible && !win.extensionDialogVisible && !win.typing()
         onActivated: win.submitUrl()
     }
     Shortcut {
@@ -658,7 +687,7 @@ ApplicationWindow {
     // Downloads can be added from the terminal too, so keep the window live.
     Timer {
         interval: 2500
-        running: !win.helpVisible && !mediaDialogVisible && !win.depsDialogVisible
+        running: !mediaDialogVisible && !win.depsDialogVisible && !win.settingsDialogVisible && !win.closeConfirmVisible && !win.extensionDialogVisible
         repeat: true
         onTriggered: backend.refreshQuietly()
     }
@@ -668,13 +697,38 @@ ApplicationWindow {
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
         LayoutMirroring.childrenInherit: true
 
+        DropArea {
+            id: windowDropArea
+            objectName: "windowDropArea"
+            anchors.fill: parent
+            enabled: !win.mediaDialogVisible && !win.depsDialogVisible && !win.settingsDialogVisible && !win.closeConfirmVisible && !win.extensionDialogVisible
+            onDropped: function(drop) {
+                var candidate = ""
+                if (drop.hasUrls && drop.urls.length > 0) {
+                    var u = drop.urls[0]
+                    candidate = u.toString().indexOf("file://") === 0 ? backend.localFilePath(u) : u.toString()
+                } else if (drop.hasText) {
+                    candidate = drop.text.trim()
+                }
+                if (candidate.length === 0)
+                    return
+                if (/^(https?|ftp|magnet):/i.test(candidate) || /\.(torrent|txt)$/i.test(candidate)) {
+                    urlField.text = candidate
+                    win.submitUrl()
+                } else {
+                    urlField.text = candidate
+                    urlField.forceActiveFocus()
+                }
+            }
+        }
+
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: 16
             spacing: 10
             // Overlays are modal: Tab and clicks must not reach the window
             // underneath while one of them is open.
-            enabled: !win.mediaDialogVisible && !win.helpVisible && !win.depsDialogVisible
+            enabled: !win.mediaDialogVisible && !win.depsDialogVisible && !win.settingsDialogVisible && !win.closeConfirmVisible && !win.extensionDialogVisible
 
             // Ledger-style app header: small accent mark, wordmark, live counts.
             RowLayout {
@@ -706,13 +760,14 @@ ApplicationWindow {
                     color: win.mutedColor
                     font.pixelSize: fs(12)
                 }
-                Item { Layout.fillWidth: true }
                 Label {
                     text: backend.status
                     color: win.mutedColor
                     font.pixelSize: fs(11)
                     elide: Text.ElideRight
-                    Layout.maximumWidth: 260
+                    horizontalAlignment: Text.AlignRight
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                 }
                 QdlQuietButton {
                     id: depsButton
@@ -720,19 +775,61 @@ ApplicationWindow {
                     implicitHeight: 26
                     labelSize: 11
                     leftPadding: 10
-                    rightPadding: 10
+                    rightPadding: 12
                     text: backend.installingDependencies
                           ? qsTr("Installing deps…")
                           : (backend.missingRequiredCount > 0
                              ? qsTr("Deps: %1 missing").arg(backend.missingRequiredCount)
-                             : (backend.missingOptionalCount > 0
-                                ? qsTr("Deps: OK (%1 opt)").arg(backend.missingOptionalCount)
-                                : qsTr("Deps: OK")))
+                             : (backend.outdatedCount > 0
+                                ? qsTr("Deps: %1 outdated").arg(backend.outdatedCount)
+                                : (backend.missingOptionalCount > 0
+                                   ? qsTr("Deps: OK (%1 opt)").arg(backend.missingOptionalCount)
+                                   : qsTr("Deps: OK"))))
                     onClicked: win.openDepsDialog()
                     ToolTip.visible: hovered
                     ToolTip.text: backend.missingRequiredCount > 0
                                   ? qsTr("Required runtime dependencies are missing. Click to verify and install.")
-                                  : qsTr("Verify or install runtime dependencies")
+                                  : (backend.outdatedCount > 0
+                                     ? qsTr("One or more dependencies are out of date. Click to update.")
+                                     : qsTr("Verify or install runtime dependencies"))
+                    Rectangle {
+                        objectName: "depsButtonDot"
+                        visible: backend.missingRequiredCount > 0 || backend.outdatedCount > 0 || backend.missingOptionalCount > 0
+                        width: 7
+                        height: 7
+                        radius: 3.5
+                        color: backend.missingRequiredCount > 0 ? "#ff5f6d" : "#f5a623"
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        anchors.topMargin: 3
+                        anchors.rightMargin: 3
+                    }
+                }
+                QdlQuietButton {
+                    id: settingsButton
+                    objectName: "settingsButton"
+                    implicitHeight: 26
+                    labelSize: 11
+                    leftPadding: 10
+                    rightPadding: 12
+                    text: qsTr("Settings")
+                    onClicked: win.openSettingsDialog()
+                    ToolTip.visible: hovered
+                    ToolTip.text: backend.updateAvailable
+                                  ? qsTr("Update available (v%1). Click to open Settings.").arg(backend.latestVersion)
+                                  : qsTr("Download and engine settings (Ctrl+,)")
+                    Rectangle {
+                        objectName: "settingsUpdateDot"
+                        visible: backend.updateAvailable || backend.updateInstalled
+                        width: 7
+                        height: 7
+                        radius: 3.5
+                        color: "#5ad27a"
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        anchors.topMargin: 3
+                        anchors.rightMargin: 3
+                    }
                 }
             }
             Rectangle {
@@ -740,6 +837,60 @@ ApplicationWindow {
                 implicitHeight: 1
                 color: Qt.rgba(win.foregroundColor.r, win.foregroundColor.g,
                                win.foregroundColor.b, 0.08)
+            }
+
+            Rectangle {
+                id: dependencyBanner
+                objectName: "dependencyBanner"
+                visible: backend.missingRequiredCount > 0 || backend.outdatedCount > 0
+                Layout.fillWidth: true
+                implicitHeight: depBannerRow.implicitHeight + 16
+                radius: Math.min(6, theme.radius)
+                color: backend.missingRequiredCount > 0
+                       ? Qt.rgba(1.0, 0.37, 0.43, 0.12)
+                       : Qt.rgba(0.96, 0.65, 0.14, 0.12)
+                border.width: 1
+                border.color: backend.missingRequiredCount > 0
+                              ? Qt.rgba(1.0, 0.37, 0.43, 0.35)
+                              : Qt.rgba(0.96, 0.65, 0.14, 0.35)
+
+                RowLayout {
+                    id: depBannerRow
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    spacing: 8
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: backend.missingRequiredCount > 0
+                              ? qsTr("%n required runtime dependency missing — downloads or media tools may fail until installed.",
+                                     "", backend.missingRequiredCount)
+                              : qsTr("yt-dlp is out of date — update to the latest GitHub release for reliable media downloads.")
+                        color: win.foregroundColor
+                        font.pixelSize: fs(12)
+                        elide: Text.ElideRight
+                    }
+                    QdlQuietButton {
+                        objectName: "bannerVerifyDepsButton"
+                        implicitHeight: 26
+                        labelSize: 11
+                        text: qsTr("Verify")
+                        enabled: !backend.installingDependencies
+                        onClicked: win.openDepsDialog()
+                    }
+                    QdlPrimaryButton {
+                        objectName: "bannerInstallDepsButton"
+                        implicitHeight: 26
+                        labelSize: 11
+                        text: backend.installingDependencies
+                              ? qsTr("Installing…")
+                              : (backend.missingRequiredCount > 0 ? qsTr("Install missing") : qsTr("Update yt-dlp"))
+                        enabled: !backend.installingDependencies
+                        onClicked: backend.missingRequiredCount > 0
+                                   ? backend.installMissingDependencies()
+                                   : backend.updateYtDlp()
+                    }
+                }
             }
 
             RowLayout {
@@ -755,7 +906,7 @@ ApplicationWindow {
                         objectName: "urlField"
                         anchors.fill: parent
                         rightPadding: urlFieldButtons.width + 16
-                        placeholderText: qsTr("URL or .torrent file")
+                        placeholderText: qsTr("URL, .torrent, or drop link/file")
                         selectByMouse: true
                         onAccepted: win.submitUrl()
                     }
@@ -776,11 +927,15 @@ ApplicationWindow {
                             labelSize: 16
                             ToolTip.visible: hovered
                             ToolTip.text: qsTr("Browse for .torrent file")
-                            onClicked: torrentFileDialog.open()
+                            onClicked: {
+                                if (!backend.chooseTorrentFile(backend.defaultDownloadDir))
+                                    torrentFileDialog.open()
+                            }
                         }
                         QdlQuietButton {
                             id: pasteButton
                             objectName: "pasteButton"
+                            visible: urlField.text.length === 0
                             text: qsTr("Paste")
                             implicitHeight: 30
                             leftPadding: 8
@@ -790,6 +945,23 @@ ApplicationWindow {
                                 urlField.forceActiveFocus()
                                 urlField.cursorPosition = urlField.length
                                 urlField.paste()
+                            }
+                        }
+                        QdlQuietButton {
+                            id: clearUrlButton
+                            objectName: "clearUrlButton"
+                            visible: urlField.text.length > 0
+                            text: "×"
+                            danger: true
+                            implicitHeight: 30
+                            leftPadding: 9
+                            rightPadding: 9
+                            labelSize: 15
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Clear URL")
+                            onClicked: {
+                                urlField.text = ""
+                                urlField.forceActiveFocus()
                             }
                         }
                     }
@@ -980,10 +1152,9 @@ ApplicationWindow {
                                                 font.bold: true
                                             }
                                         }
-                                        Label {
-                                            text: modelData.kind === "yt" ? "yt-dlp" : "aria2"
-                                            color: theme.accent
-                                            font.pixelSize: fs(11)
+                                        QdlTypeBadge {
+                                            objectName: "activeTypeBadge"
+                                            typeLabel: win.activeTypeLabel(modelData)
                                         }
                                         Label {
                                             objectName: "activeProgressLabel"
@@ -1169,6 +1340,10 @@ ApplicationWindow {
                                             font.pixelSize: fs(11)
                                         }
                                     }
+                                    QdlTypeBadge {
+                                        objectName: "queueTypeBadge"
+                                        typeLabel: win.queueTypeLabel(modelData)
+                                    }
                                     QdlQuietButton {
                                         objectName: "queueResumeDirect"
                                         visible: modelData.kind === "aria2"
@@ -1292,6 +1467,10 @@ ApplicationWindow {
                                         color: win.isSelected("selectedHistory", win.keyText(modelData)) ? "#fff" : "#bbb"
                                         font.family: "monospace"
                                         font.pixelSize: fs(12)
+                                    }
+                                    QdlTypeBadge {
+                                        objectName: "historyTypeBadge"
+                                        typeLabel: win.textTypeLabel(modelData.text)
                                     }
                                     QdlQuietButton {
                                         objectName: "historyOpenDirect"
@@ -1437,6 +1616,10 @@ ApplicationWindow {
                                             font.pixelSize: fs(10)
                                         }
                                     }
+                                    QdlTypeBadge {
+                                        objectName: "completedTypeBadge"
+                                        typeLabel: win.textTypeLabel((modelData.path || "") + " " + (modelData.text || ""))
+                                    }
                                     QdlQuietButton {
                                         objectName: "completedOpenDirect"
                                         text: qsTr("Open")
@@ -1528,6 +1711,11 @@ ApplicationWindow {
                             color: win.completionMessage ? win.successColor
                                    : backend.busy ? win.accentColor : win.mutedColor
                             font.pixelSize: fs(12)
+                            ToolTip.visible: statusHover.hovered && statusLabel.truncated
+                            ToolTip.text: text
+                            HoverHandler {
+                                id: statusHover
+                            }
                         }
                         BusyIndicator {
                             Layout.alignment: Qt.AlignVCenter
@@ -1573,32 +1761,6 @@ ApplicationWindow {
                                     textSizeCombo.currentIndex = (theme.textSize - 12) / 2
                                 }
                             }
-                        }
-                        CheckBox {
-                            id: themeFollowCheck
-                            objectName: "themeFollowCheck"
-                            Layout.alignment: Qt.AlignVCenter
-                            implicitHeight: bottomBar.controlHeight
-                            topPadding: 0
-                            bottomPadding: 0
-                            font.pixelSize: fs(12)
-                            text: qsTr("Follow Omarchy")
-                            checked: theme.followOmarchy
-                            onClicked: theme.followOmarchy = !theme.followOmarchy
-                            ToolTip.visible: hovered
-                            ToolTip.text: qsTr("Use Omarchy's accent and rounding instead of the default theme")
-                        }
-                        QdlQuietButton {
-                            objectName: "helpButton"
-                            Layout.alignment: Qt.AlignVCenter
-                            implicitHeight: bottomBar.controlHeight
-                            labelSize: 14
-                            leftPadding: 10
-                            rightPadding: 10
-                            text: "?"
-                            onClicked: win.helpVisible = !win.helpVisible
-                            ToolTip.visible: hovered
-                            ToolTip.text: qsTr("Keyboard shortcuts (?)")
                         }
                     }
 
@@ -1666,6 +1828,7 @@ ApplicationWindow {
 
                                 QdlQuietButton {
                                     objectName: "presetLimitUnlimited"
+                                    bordered: false
                                     Layout.alignment: Qt.AlignVCenter
                                     implicitHeight: bottomBar.controlHeight - 4
                                     labelSize: 11
@@ -1679,6 +1842,7 @@ ApplicationWindow {
                                 }
                                 QdlQuietButton {
                                     objectName: "presetLimit1M"
+                                    bordered: false
                                     Layout.alignment: Qt.AlignVCenter
                                     implicitHeight: bottomBar.controlHeight - 4
                                     labelSize: 11
@@ -1690,6 +1854,7 @@ ApplicationWindow {
                                 }
                                 QdlQuietButton {
                                     objectName: "presetLimit2M"
+                                    bordered: false
                                     Layout.alignment: Qt.AlignVCenter
                                     implicitHeight: bottomBar.controlHeight - 4
                                     labelSize: 11
@@ -1701,6 +1866,7 @@ ApplicationWindow {
                                 }
                                 QdlQuietButton {
                                     objectName: "presetLimit5M"
+                                    bordered: false
                                     Layout.alignment: Qt.AlignVCenter
                                     implicitHeight: bottomBar.controlHeight - 4
                                     labelSize: 11
@@ -1718,387 +1884,73 @@ ApplicationWindow {
             }
         }
 
-        Rectangle {
-            anchors.fill: parent
-            visible: mediaDialogVisible
-            color: Qt.rgba(0, 0, 0, 0.55)
-            MouseArea {
-                anchors.fill: parent
-                onClicked: mediaDialogVisible = false
-            }
-            Rectangle {
-                anchors.centerIn: parent
-                width: Math.min(640, parent.width - 48)
-                // Tall enough for every option at the default window size; on
-                // shorter windows the options above scroll instead of hiding
-                // the action buttons.
-                height: Math.min(620, parent.height - 48)
-                color: win.panelColor
-                radius: Math.min(8, theme.radius)
-                border.width: 1
-                border.color: Qt.rgba(win.foregroundColor.r, win.foregroundColor.g,
-                                      win.foregroundColor.b, 0.12)
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 20
-                    spacing: 8
-
-                    Label {
-                        text: qsTr("Add media")
-                        font.pixelSize: fs(20)
-                        font.bold: true
-                        color: win.accentColor
-                    }
-                    // The options are taller than the dialog on a short window,
-                    // so scroll them while keeping Cancel and Start in reach.
-                    Flickable {
-                        id: mediaScroll
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        contentWidth: width
-                        contentHeight: mediaOptions.height
-                        clip: true
-                        ScrollBar.vertical: ScrollBar {
-                            policy: mediaScroll.contentHeight > mediaScroll.height
-                                    ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
-                        }
-
-                        ColumnLayout {
-                            id: mediaOptions
-                            width: mediaScroll.width
-                            height: implicitHeight
-                            spacing: 8
-
-                            // The floating label of the first field sits above
-                            // its top border; leave it inside the clip area.
-                            Item { Layout.fillWidth: true; implicitHeight: 8 }
-
-                            QdlField {
-                                id: mediaUrlField
-                                objectName: "mediaUrlField"
-                                Layout.fillWidth: true
-                                placeholderText: qsTr("Media URL")
-                                selectByMouse: true
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                CheckBox {
-                                    id: playlistBox
-                                    text: qsTr("Playlist")
-                                    // Formats fetched for one video do not
-                                    // describe a playlist, so do not keep
-                                    // silently using them.
-                                    onCheckedChanged: {
-                                        if (!formatsBusy) {
-                                            videoFormats = []
-                                            audioFormats = []
-                                        }
-                                    }
-                                }
-                                QdlQuietButton {
-                                    objectName: "fetchFormatsButton"
-                                    text: qsTr("Fetch formats")
-                                    onClicked: win.fetchMediaFormats()
-                                }
-                                BusyIndicator {
-                                    running: win.formatsBusy
-                                    visible: win.formatsBusy
-                                }
-                                Item { Layout.fillWidth: true }
-                            }
-                            Label { text: qsTr("Video format") }
-                            QdlCombo {
-                                id: videoCombo
-                                objectName: "videoCombo"
-                                Layout.fillWidth: true
-                                model: videoFormats
-                                textRole: "label"
-                                valueRole: "id"
-                                displayText: currentIndex >= 0 ? currentText : qsTr("Best available")
-                                popup.width: Math.max(width, 680)
-                            }
-                            Label {
-                                objectName: "videoFormatMeta"
-                                Layout.fillWidth: true
-                                visible: videoCombo.currentIndex >= 0
-                                text: videoCombo.currentIndex >= 0 ? win.formatMeta(videoFormats[videoCombo.currentIndex]) : ""
-                                wrapMode: Text.WordWrap
-                                color: win.mutedColor
-                                font.pixelSize: fs(11)
-                            }
-                            Label { text: qsTr("Audio format") }
-                            QdlCombo {
-                                id: audioCombo
-                                objectName: "audioCombo"
-                                Layout.fillWidth: true
-                                model: audioFormats
-                                textRole: "label"
-                                valueRole: "id"
-                                displayText: currentIndex >= 0 ? currentText : qsTr("Best available")
-                                popup.width: Math.max(width, 680)
-                            }
-                            Label {
-                                objectName: "audioFormatMeta"
-                                Layout.fillWidth: true
-                                visible: audioCombo.currentIndex >= 0
-                                text: audioCombo.currentIndex >= 0 ? win.formatMeta(audioFormats[audioCombo.currentIndex]) : ""
-                                wrapMode: Text.WordWrap
-                                color: win.mutedColor
-                                font.pixelSize: fs(11)
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                CheckBox {
-                                    id: subsBox
-                                    text: qsTr("Subtitles")
-                                }
-                                CheckBox {
-                                    id: chaptersBox
-                                    text: qsTr("Chapters")
-                                }
-                                CheckBox {
-                                    id: descriptionBox
-                                    text: qsTr("Description")
-                                }
-                            }
-                        }
-                    }
-                    // Keep the destination visible even when the format options
-                    // have to scroll on a short window.
-                    QdlField {
-                        id: dirField
-                        Layout.fillWidth: true
-                        text: "~/Downloads"
-                        placeholderText: qsTr("Save folder")
-                        selectByMouse: true
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        text: mediaError
-                        visible: mediaError !== ""
-                        wrapMode: Text.WordWrap
-                        color: win.dangerColor
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        QdlQuietButton {
-                            text: qsTr("Cancel")
-                            onClicked: mediaDialogVisible = false
-                        }
-                        Item { Layout.fillWidth: true }
-                        QdlPrimaryButton {
-                            objectName: "startMediaButton"
-                            text: qsTr("Start")
-                            onClicked: win.startMedia()
-                        }
-                    }
-                }
+        QdlMediaDialog {
+            id: mediaDialog
+            visible: win.mediaDialogVisible
+            panelColor: win.panelColor
+            foregroundColor: win.foregroundColor
+            mutedColor: win.mutedColor
+            accentColor: win.accentColor
+            dangerColor: win.dangerColor
+            onCloseRequested: win.mediaDialogVisible = false
+            onMediaStarted: {
+                urlField.text = ""
+                win.mediaDialogVisible = false
             }
         }
 
-        Rectangle {
-            objectName: "depsDialog"
-            anchors.fill: parent
+        QdlDependenciesDialog {
+            id: depsDialog
             visible: win.depsDialogVisible
-            color: Qt.rgba(0, 0, 0, 0.55)
-            MouseArea {
-                anchors.fill: parent
-                onClicked: win.depsDialogVisible = false
-            }
-            Rectangle {
-                anchors.centerIn: parent
-                width: Math.min(620, parent.width - 48)
-                height: Math.min(540, parent.height - 48)
-                color: win.panelColor
-                radius: Math.min(8, theme.radius)
-                border.width: 1
-                border.color: Qt.rgba(win.foregroundColor.r, win.foregroundColor.g,
-                                      win.foregroundColor.b, 0.12)
-                MouseArea { anchors.fill: parent }
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 20
-                    spacing: 12
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label {
-                            text: qsTr("Dependencies")
-                            font.pixelSize: fs(20)
-                            font.bold: true
-                            color: win.accentColor
-                        }
-                        Item { Layout.fillWidth: true }
-                        Label {
-                            objectName: "depsSummaryLabel"
-                            font.pixelSize: fs(12)
-                            font.bold: true
-                            color: backend.missingRequiredCount > 0
-                                   ? "#ff5f6d"
-                                   : (backend.missingOptionalCount > 0 ? "#f5a623" : "#5ad27a")
-                            text: backend.missingRequiredCount > 0
-                                  ? qsTr("%n required missing", "", backend.missingRequiredCount)
-                                  : (backend.missingOptionalCount > 0
-                                     ? qsTr("Required OK (%1 optional missing)").arg(backend.missingOptionalCount)
-                                     : qsTr("All dependencies ready"))
-                        }
-                    }
-
-                    ListView {
-                        objectName: "depsListView"
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        clip: true
-                        spacing: 6
-                        model: backend.dependencies
-                        delegate: Rectangle {
-                            required property var modelData
-                            width: ListView.view.width
-                            height: depRow.implicitHeight + 14
-                            radius: Math.min(6, theme.radius)
-                            color: Qt.rgba(win.foregroundColor.r, win.foregroundColor.g,
-                                           win.foregroundColor.b, 0.04)
-                            border.width: 1
-                            border.color: Qt.rgba(win.foregroundColor.r, win.foregroundColor.g,
-                                                  win.foregroundColor.b, 0.08)
-
-                            RowLayout {
-                                id: depRow
-                                anchors.fill: parent
-                                anchors.margins: 8
-                                spacing: 10
-
-                                Rectangle {
-                                    width: 8
-                                    height: 8
-                                    radius: 4
-                                    color: modelData.installed
-                                           ? "#5ad27a"
-                                           : (modelData.required ? "#ff5f6d" : "#f5a623")
-                                }
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 2
-                                    RowLayout {
-                                        spacing: 8
-                                        Label {
-                                            text: modelData.name
-                                            font.pixelSize: fs(13)
-                                            font.bold: true
-                                            color: win.foregroundColor
-                                        }
-                                        Label {
-                                            text: modelData.required ? qsTr("Required") : qsTr("Optional")
-                                            font.pixelSize: fs(10)
-                                            color: modelData.required ? win.accentColor : win.mutedColor
-                                        }
-                                    }
-                                    Label {
-                                        Layout.fillWidth: true
-                                        text: modelData.installed && modelData.path
-                                              ? "%1 — %2".arg(modelData.role).arg(modelData.path)
-                                              : modelData.role
-                                        font.pixelSize: fs(11)
-                                        color: win.mutedColor
-                                        elide: Text.ElideMiddle
-                                    }
-                                }
-                                Label {
-                                    text: modelData.installed ? qsTr("Installed") : qsTr("Missing")
-                                    font.pixelSize: fs(11)
-                                    font.bold: true
-                                    color: modelData.installed
-                                           ? "#5ad27a"
-                                           : (modelData.required ? "#ff5f6d" : "#f5a623")
-                                }
-                            }
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-
-                        QdlQuietButton {
-                            objectName: "copyDepsCmdButton"
-                            text: qsTr("Copy command")
-                            onClicked: backend.copyText(backend.dependencyInstallCommand)
-                            ToolTip.visible: hovered
-                            ToolTip.text: backend.dependencyInstallCommand
-                        }
-                        Item { Layout.fillWidth: true }
-                        QdlQuietButton {
-                            objectName: "verifyDepsButton"
-                            text: qsTr("Verify")
-                            enabled: !backend.installingDependencies
-                            onClicked: backend.verifyDependencies()
-                        }
-                        QdlPrimaryButton {
-                            objectName: "installDepsButton"
-                            text: backend.installingDependencies ? qsTr("Installing…") : qsTr("Install Missing")
-                            enabled: !backend.installingDependencies &&
-                                     (backend.missingRequiredCount > 0 || backend.missingOptionalCount > 0)
-                            onClicked: backend.installMissingDependencies()
-                        }
-                        QdlQuietButton {
-                            objectName: "closeDepsButton"
-                            text: qsTr("Close")
-                            onClicked: win.depsDialogVisible = false
-                        }
-                    }
-                }
-            }
+            panelColor: win.panelColor
+            foregroundColor: win.foregroundColor
+            mutedColor: win.mutedColor
+            accentColor: win.accentColor
+            onCloseRequested: win.depsDialogVisible = false
         }
 
-        Rectangle {
-            anchors.fill: parent
-            visible: win.helpVisible
-            color: Qt.rgba(0, 0, 0, 0.55)
-            MouseArea {
-                anchors.fill: parent
-                onClicked: win.helpVisible = false
+        QdlSettingsDialog {
+            id: settingsDialog
+            visible: win.settingsDialogVisible
+            panelColor: win.panelColor
+            foregroundColor: win.foregroundColor
+            mutedColor: win.mutedColor
+            accentColor: win.accentColor
+            backendScriptPath: backend.scriptPath
+            onCloseRequested: win.settingsDialogVisible = false
+            onExtensionHelpRequested: win.openExtensionDialog()
+        }
+
+        QdlCloseConfirmDialog {
+            id: closeConfirmDialog
+            visible: win.closeConfirmVisible
+            panelColor: win.panelColor
+            foregroundColor: win.foregroundColor
+            mutedColor: win.mutedColor
+            accentColor: win.accentColor
+            dangerColor: win.dangerColor
+            activeCount: backend.active.length
+            onFinishInBackgroundRequested: {
+                win.closeConfirmVisible = false
+                backend.finishInBackground = true
+                win.hide()
             }
-            Rectangle {
-                anchors.centerIn: parent
-                width: Math.min(500, parent.width - 48)
-                height: 350
-                color: win.panelColor
-                radius: Math.min(8, theme.radius)
-                border.width: 1
-                border.color: Qt.rgba(win.foregroundColor.r, win.foregroundColor.g,
-                                      win.foregroundColor.b, 0.12)
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 20
-                    spacing: 8
-                    Label {
-                        text: qsTr("Shortcuts")
-                        font.pixelSize: fs(20)
-                        font.bold: true
-                        color: win.accentColor
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
-                        text: qsTr("Space — add the URL above\n"
-                                   + "Ctrl+L — focus the URL field\n"
-                                   + "Ctrl+M — media options\n"
-                                   + "Ctrl+Plus / Ctrl+Minus — text size\n"
-                                   + "/ — filter the current list\n"
-                                   + "Ctrl+1/2/3/4 — switch tabs\n"
-                                   + "Q — quit\n"
-                                   + "? — toggle this help")
-                    }
-                    Item { Layout.fillHeight: true }
-                    Label {
-                        text: qsTr("Backend: %1").arg(backend.scriptPath)
-                        font.pixelSize: fs(11)
-                        color: win.mutedColor
-                        elide: Text.ElideRight
-                    }
-                }
+            onPauseAndQuitRequested: {
+                win.closeConfirmVisible = false
+                win.allowQuit = true
+                backend.pauseAllAndQuit()
             }
+            onCancelRequested: win.closeConfirmVisible = false
+        }
+
+        QdlExtensionDialog {
+            id: extensionDialog
+            visible: win.extensionDialogVisible
+            panelColor: win.panelColor
+            foregroundColor: win.foregroundColor
+            mutedColor: win.mutedColor
+            accentColor: win.accentColor
+            onCloseRequested: win.extensionDialogVisible = false
         }
     }
 }

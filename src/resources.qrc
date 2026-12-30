@@ -6,6 +6,13 @@
         <file alias="QdlField.qml">QdlField.qml</file>
         <file alias="QdlCombo.qml">QdlCombo.qml</file>
         <file alias="QdlTabButton.qml">QdlTabButton.qml</file>
+        <file alias="QdlTypeBadge.qml">QdlTypeBadge.qml</file>
+        <file alias="QdlMediaDialog.qml">QdlMediaDialog.qml</file>
+        <file alias="QdlDependenciesDialog.qml">QdlDependenciesDialog.qml</file>
+        <file alias="QdlSettingsDialog.qml">QdlSettingsDialog.qml</file>
+        <file alias="QdlCloseConfirmDialog.qml">QdlCloseConfirmDialog.qml</file>
+        <file alias="QdlExtensionDialog.qml">QdlExtensionDialog.qml</file>
+        <file alias="QdlHelpDialog.qml">QdlHelpDialog.qml</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/da.json">i18n/da.json</file>
         <file alias="i18n/de.json">i18n/de.json</file>

@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body {
+      width: 330px;
+      margin: 0;
+      padding: 12px;
+      background: #141820;
+      color: #e6edf3;
+      font: 12px/1.4 system-ui, -apple-system, sans-serif;
+    }
+    .hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .brand { display: flex; align-items: center; gap: 8px; }
+    .brand img { width: 20px; height: 20px; }
+    .title { font-weight: 700; font-size: 13px; }
+    .pill {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #232a36;
+      color: #9aa5b4;
+    }
+    .pill.ok { background: rgba(126, 231, 135, 0.14); color: #7ee787; }
+    .pill.err { background: rgba(248, 113, 113, 0.14); color: #f87171; }
+    .tabs {
+      display: flex;
+      gap: 4px;
+      border-bottom: 1px solid #2a3241;
+      margin-bottom: 10px;
+    }
+    .tab {
+      flex: 1;
+      padding: 7px 8px;
+      border: none;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: #9aa5b4;
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+      border-radius: 0;
+    }
+    .tab.active {
+      color: #e6edf3;
+      border-bottom-color: #3b82f6;
+    }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .label { font-size: 11px; color: #9aa5b4; margin-bottom: 4px; font-weight: 600; }
+    input[type="text"] {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 7px 8px;
+      border: 1px solid #354052;
+      border-radius: 5px;
+      background: #10141c;
+      color: #e6edf3;
+      font-size: 12px;
+      margin-bottom: 8px;
+    }
+    .row { display: flex; gap: 6px; }
+    .btn {
+      flex: 1;
+      padding: 8px 10px;
+      border: none;
+      border-radius: 5px;
+      font-weight: 700;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .primary { background: #3b82f6; color: #ffffff; }
+    .secondary { background: #232a36; color: #e6edf3; border: 1px solid #354052; }
+    .small { padding: 4px 8px; font-size: 11px; flex: 0 0 auto; }
+    button:disabled { opacity: 0.45; cursor: default; }
+    .divider { height: 1px; background: #2a3241; margin: 10px 0; }
+    .file-list {
+      max-height: 170px;
+      overflow-y: auto;
+      border: 1px solid #2a3241;
+      border-radius: 5px;
+      background: #10141c;
+      margin-bottom: 8px;
+      padding: 4px;
+    }
+    .file-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 4px;
+      font-size: 11px;
+    }
+    .file-item label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      cursor: pointer;
+      flex: 1;
+    }
+    .toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; gap: 6px; }
+    .hint { font-size: 11px; color: #7b8494; }
+    .feedback { font-size: 11px; margin-top: 8px; min-height: 15px; color: #9aa5b4; }
+    .feedback.ok { color: #7ee787; }
+    .feedback.err { color: #f87171; }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <div class="brand">
+      <img src="icon48.png" alt="Simple Download Manager" />
+      <div class="title">Simple Download Manager</div>
+    </div>
+    <span id="connPill" class="pill">Checking…</span>
+  </div>
+
+  <div class="tabs">
+    <button id="tabUrl" class="tab active">URL</button>
+    <button id="tabFiles" class="tab">Page Files (<span id="fileCount">0</span>)</button>
+  </div>
+
+  <div id="panelUrl" class="panel active">
+    <div class="label">Link</div>
+    <div class="row" style="margin-bottom:8px;">
+      <input id="urlInput" type="text" placeholder="Paste https://…, magnet:…, or .torrent URL" style="margin-bottom:0; flex:1;" />
+      <button id="useTabBtn" class="btn secondary small" title="Fill with active tab URL">Use tab</button>
+    </div>
+    <button id="sendFileBtn" class="btn primary" style="width:100%;" disabled>Download File (aria2)</button>
+
+    <div class="divider"></div>
+    <div class="label">Media (yt-dlp)</div>
+    <div class="row">
+      <button id="sendMediaBestBtn" class="btn secondary" disabled>Best Quality</button>
+      <button id="sendMediaOptionsBtn" class="btn secondary" disabled>Select Options…</button>
+    </div>
+  </div>
+
+  <div id="panelFiles" class="panel">
+    <div class="toolbar">
+      <input id="fileFilterInput" type="text" placeholder="Filter links (.iso, .zip, .mp4)…" style="margin-bottom:0;" />
+      <button id="selectAllBtn" class="btn secondary small" disabled>All</button>
+      <button id="clearSelBtn" class="btn secondary small" disabled>None</button>
+    </div>
+    <div id="fileList" class="file-list">
+      <div class="hint" style="padding:6px;">Scanning page for downloadable files…</div>
+    </div>
+    <button id="downloadSelectedBtn" class="btn primary" style="width:100%;" disabled>Download Selected (0)</button>
+  </div>
+
+  <div id="feedback" class="feedback"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

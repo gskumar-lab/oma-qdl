@@ -15,11 +15,24 @@ Button {
     topPadding: 0
     bottomPadding: 0
     flat: true
+    hoverEnabled: true
+
+    HoverHandler {
+        enabled: control.enabled
+        cursorShape: Qt.PointingHandCursor
+    }
 
     background: Rectangle {
         radius: Math.min(4, theme.radius)
-        color: control.buttonAccent
-        opacity: !control.enabled ? 0.4 : control.down ? 0.78 : control.hovered ? 0.9 : 1
+        color: !control.enabled ? control.buttonAccent
+               : control.down ? Qt.darker(control.buttonAccent, 1.18)
+               : control.hovered ? Qt.lighter(control.buttonAccent, 1.18)
+               : control.buttonAccent
+        border.color: (control.enabled && control.hovered) ? Qt.lighter(control.buttonAccent, 1.35) : "transparent"
+        border.width: (control.enabled && control.hovered) ? 1 : 0
+        opacity: control.enabled ? 1.0 : 0.45
+        Behavior on opacity { NumberAnimation { duration: 100 } }
+        Behavior on color { ColorAnimation { duration: 100 } }
     }
 
     contentItem: Label {

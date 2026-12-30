@@ -8,7 +8,17 @@ VERSION="3.7.0"
 QDL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/qdl"
 TEMP_DIR="$QDL_DIR/temp"
 YT_TMP_BASE="$QDL_DIR/yt-dlp"
-DL_DIR="$HOME/Downloads"
+DL_DIR="${QDL_DOWNLOAD_DIR:-$HOME/Downloads}"
+DL_DIR="${DL_DIR/#\~/$HOME}"
+MAX_CONCURRENT="${QDL_MAX_CONCURRENT:-3}"
+if ! [[ "$MAX_CONCURRENT" =~ ^[0-9]+$ ]] || ((MAX_CONCURRENT < 1)); then
+    MAX_CONCURRENT=3
+elif ((MAX_CONCURRENT > 10)); then
+    MAX_CONCURRENT=10
+fi
+COOKIES_BROWSER="${QDL_COOKIES_BROWSER:-}"
+[[ "$COOKIES_BROWSER" == "none" ]] && COOKIES_BROWSER=""
+PROXY_URL="${QDL_PROXY_URL:-}"
 
 SESSION_FILE="$QDL_DIR/session.txt"
 HISTORY_FILE="$QDL_DIR/history.log"
@@ -393,7 +403,20 @@ start_daemon() {
     # Make sure the completion hook exists even when invoked from a CLI flag
     # path (-a) before the TUI has ever been launched.
     generate_hook_script
-    setsid aria2c --dir="$TEMP_DIR" --input-file="$SESSION_FILE" --save-session="$SESSION_FILE" --save-session-interval=10 --enable-rpc=true --rpc-listen-port="$RPC_PORT" --rpc-secret="$RPC_SECRET" --on-download-complete="$HOOK_SCRIPT" --max-concurrent-downloads=3 --quiet=true < /dev/null > "$QDL_DIR/aria2.log" 2>&1 &
+    local aria_args=(
+        --dir="$TEMP_DIR"
+        --input-file="$SESSION_FILE"
+        --save-session="$SESSION_FILE"
+        --save-session-interval=10
+        --enable-rpc=true
+        --rpc-listen-port="$RPC_PORT"
+        --rpc-secret="$RPC_SECRET"
+        --on-download-complete="$HOOK_SCRIPT"
+        --max-concurrent-downloads="$MAX_CONCURRENT"
+        --quiet=true
+    )
+    [[ -n "$PROXY_URL" ]] && aria_args+=(--all-proxy="$PROXY_URL")
+    setsid aria2c "${aria_args[@]}" < /dev/null > "$QDL_DIR/aria2.log" 2>&1 &
     for _ in {1..20}; do
         if is_daemon_running; then
             # Re-apply the saved limit: aria2 does not remember it across runs.
@@ -541,6 +564,12 @@ write_cmd_script() {
     { printf 'exec '; printf '%q ' "$@"; printf '\n'; } > "$tmp_dir/cmd.sh"
 }
 
+ytdlp_extra_args() {
+    YTDLP_EXTRA_ARGS=()
+    [[ -n "$COOKIES_BROWSER" ]] && YTDLP_EXTRA_ARGS+=(--cookies-from-browser "$COOKIES_BROWSER")
+    [[ -n "$PROXY_URL" ]] && YTDLP_EXTRA_ARGS+=(--proxy "$PROXY_URL")
+}
+
 add_ytdlp_cli_default() {
     local url="$1"
     local save_path="$DL_DIR"
@@ -549,7 +578,8 @@ add_ytdlp_cli_default() {
     local tmp_dir="$YT_TMP_BASE/$job_id"
     mkdir -p "$tmp_dir/data" "$save_path"
 
-    local cmd=(yt-dlp -4 --newline --no-colors -P "$tmp_dir/data" "$url")
+    ytdlp_extra_args
+    local cmd=(yt-dlp -4 --newline --no-colors "${YTDLP_EXTRA_ARGS[@]}" -P "$tmp_dir/data" "$url")
 
     echo "$url" > "$tmp_dir/url.txt"; echo "$save_path" > "$tmp_dir/save_path.txt"
     write_cmd_script "$tmp_dir" "${cmd[@]}"
@@ -570,7 +600,8 @@ add_ytdlp_configured() {
     local tmp_dir="$YT_TMP_BASE/$job_id"
     mkdir -p "$tmp_dir/data"
 
-    local cmd=(yt-dlp -4 --newline --no-colors)
+    ytdlp_extra_args
+    local cmd=(yt-dlp -4 --newline --no-colors "${YTDLP_EXTRA_ARGS[@]}")
     if [[ "$playlist" == "true" || "$playlist" == "1" ]]; then cmd+=(--yes-playlist); else cmd+=(--no-playlist); fi
     cmd+=(-P "$tmp_dir/data")
     if [[ -n "$video" && -n "$audio" ]]; then cmd+=(-f "${video}+${audio}")
@@ -702,10 +733,11 @@ json_done() {
 # first item of a playlist describes the formats available for the whole set.
 json_formats() {
     local url="$1" playlist="$2" raw result
+    ytdlp_extra_args
     if [[ "$playlist" == "true" || "$playlist" == "1" ]]; then
-        raw=$(yt-dlp -4 -J --yes-playlist --playlist-items 1 "$url" 2>/dev/null)
+        raw=$(yt-dlp -4 -J "${YTDLP_EXTRA_ARGS[@]}" --yes-playlist --playlist-items 1 "$url" 2>/dev/null)
     else
-        raw=$(yt-dlp -4 -J --no-playlist "$url" 2>/dev/null)
+        raw=$(yt-dlp -4 -J "${YTDLP_EXTRA_ARGS[@]}" --no-playlist "$url" 2>/dev/null)
     fi
     [[ -z "$raw" ]] && json_fail "Could not fetch formats for this URL"
 
@@ -1118,6 +1150,7 @@ show_help() {
     echo "  --tui                Launch the interactive Terminal User Interface (Default behavior)."
     echo "  --check-deps         Verify runtime dependencies and exit."
     echo "  --install-deps [--yes] Install missing runtime dependencies."
+    echo "  --update-ytdlp       Install or update yt-dlp from GitHub Releases."
     echo "  --json <cmd> [args]  Headless JSON API for apps/agents (see README)."
     echo ""
     echo "Note: Running the script without arguments launches the TUI."
@@ -1141,6 +1174,9 @@ if [[ $# -gt 0 ]]; then
                 auto_yes="false"
                 [[ "${2:-}" == "--yes" || "${2:-}" == "-y" ]] && auto_yes="true"
                 install_missing_deps "$auto_yes"
+                exit $? ;;
+            --update-ytdlp)
+                install_latest_ytdlp_binary
                 exit $? ;;
             --tui) break ;;
             --json)

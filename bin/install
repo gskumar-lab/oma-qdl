@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PKG_VER="1.3.3"
+PKG_VER="1.4.0"
 
 install_latest_ytdlp() {
     local current_ver current_year arch asset_url p latest_ver need_download=true
@@ -207,6 +207,8 @@ else
     "$PROJECT_DIR/bin/build"
     sudo install -Dm755 "$PROJECT_DIR/build/simple-download-manager" /usr/local/bin/simple-download-manager
     sudo install -Dm755 "$PROJECT_DIR/data/integrated-downloader.sh" /usr/local/share/simple-download-manager/integrated-downloader.sh
+    sudo install -d /usr/local/share/simple-download-manager/extension
+    sudo cp -r "$PROJECT_DIR/extension/." /usr/local/share/simple-download-manager/extension/
     sudo install -Dm644 "$PROJECT_DIR/LICENSE" /usr/local/share/licenses/simple-download-manager/LICENSE
     sudo install -Dm644 "$PROJECT_DIR/pkgbuild/simple-download-manager.desktop" /usr/local/share/applications/simple-download-manager.desktop
     sudo install -Dm644 "$PROJECT_DIR/pkgbuild/simple-download-manager.svg" /usr/local/share/icons/hicolor/scalable/apps/simple-download-manager.svg
