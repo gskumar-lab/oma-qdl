@@ -1,5 +1,5 @@
 Name:           simple-download-manager
-Version:        1.4.1
+Version:        1.4.2
 Release:        1%{?dist}
 Summary:        A simple desktop download manager for aria2, torrents, and yt-dlp
 
@@ -52,6 +52,9 @@ install -Dm644 pkgbuild/%{name}.svg %{buildroot}%{_datadir}/icons/hicolor/scalab
 %{_datadir}/icons/hicolor/scalable/apps/%{name}.svg
 
 %changelog
+* Wed Dec 30 2026 SanthoshKumar G <gskumar25792@gmail.com> - 1.4.2-1
+- Improve font readability, contrast, and themed dropdown submenus across all pop-ups
+
 * Wed Dec 30 2026 SanthoshKumar G <gskumar25792@gmail.com> - 1.4.1-1
 - Fix GitHub update check repository URL (oma-qdl) and add git tags API fallback
 

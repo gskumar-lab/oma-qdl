@@ -105,19 +105,20 @@ Rectangle {
                                 spacing: 8
                                 Label {
                                     text: modelData.name
-                                    font.pixelSize: root.fs(13)
+                                    font.pixelSize: root.fs(14)
                                     font.bold: true
                                     color: root.foregroundColor
                                 }
                                 Label {
                                     text: modelData.required ? qsTr("Required") : qsTr("Optional")
-                                    font.pixelSize: root.fs(10)
+                                    font.pixelSize: root.fs(11)
+                                    font.bold: modelData.required
                                     color: modelData.required ? root.accentColor : root.mutedColor
                                 }
                                 Label {
                                     visible: !!modelData.version
                                     text: modelData.version || ""
-                                    font.pixelSize: root.fs(10)
+                                    font.pixelSize: root.fs(11)
                                     color: modelData.outdated ? "#f5a623" : root.mutedColor
                                 }
                             }
@@ -126,7 +127,7 @@ Rectangle {
                                 text: modelData.installed && modelData.path
                                       ? "%1 — %2".arg(modelData.role).arg(modelData.path)
                                       : modelData.role
-                                font.pixelSize: root.fs(11)
+                                font.pixelSize: root.fs(12)
                                 color: root.mutedColor
                                 elide: Text.ElideMiddle
                             }
@@ -139,7 +140,7 @@ Rectangle {
                                         : qsTr("Outdated"))
                                      : qsTr("Installed"))
                                   : qsTr("Missing")
-                            font.pixelSize: root.fs(11)
+                            font.pixelSize: root.fs(12)
                             font.bold: true
                             color: modelData.installed
                                    ? (modelData.outdated ? "#f5a623" : "#5ad27a")

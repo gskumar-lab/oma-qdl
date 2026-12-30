@@ -53,7 +53,7 @@ Rectangle {
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                font.pixelSize: root.fs(12)
+                font.pixelSize: root.fs(13)
                 color: root.mutedColor
                 text: qsTr("%n download still active. Choose how you want to close.", "", root.activeCount)
             }
@@ -82,12 +82,12 @@ Rectangle {
                         Label {
                             text: qsTr("Finish in background")
                             font.bold: true
-                            font.pixelSize: root.fs(13)
+                            font.pixelSize: root.fs(14)
                             color: root.foregroundColor
                         }
                         Label {
                             text: qsTr("Hide the window and quit automatically when done")
-                            font.pixelSize: root.fs(11)
+                            font.pixelSize: root.fs(12)
                             color: root.mutedColor
                         }
                     }
@@ -126,12 +126,12 @@ Rectangle {
                         Label {
                             text: qsTr("Pause & quit")
                             font.bold: true
-                            font.pixelSize: root.fs(13)
+                            font.pixelSize: root.fs(14)
                             color: root.foregroundColor
                         }
                         Label {
                             text: qsTr("Pause active downloads and exit now")
-                            font.pixelSize: root.fs(11)
+                            font.pixelSize: root.fs(12)
                             color: root.mutedColor
                         }
                     }

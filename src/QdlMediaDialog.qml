@@ -219,7 +219,7 @@ Rectangle {
                         text: videoCombo.currentIndex >= 0 ? root.formatMeta(root.videoFormats[videoCombo.currentIndex]) : ""
                         wrapMode: Text.WordWrap
                         color: root.mutedColor
-                        font.pixelSize: root.fs(11)
+                        font.pixelSize: root.fs(12)
                     }
                     Label { text: qsTr("Audio format") }
                     QdlCombo {
@@ -239,7 +239,7 @@ Rectangle {
                         text: audioCombo.currentIndex >= 0 ? root.formatMeta(root.audioFormats[audioCombo.currentIndex]) : ""
                         wrapMode: Text.WordWrap
                         color: root.mutedColor
-                        font.pixelSize: root.fs(11)
+                        font.pixelSize: root.fs(12)
                     }
                     RowLayout {
                         Layout.fillWidth: true

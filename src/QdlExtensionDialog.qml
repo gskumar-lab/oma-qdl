@@ -50,7 +50,8 @@ Rectangle {
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                font.pixelSize: root.fs(12)
+                font.pixelSize: root.fs(13)
+                lineHeight: 1.3
                 color: root.foregroundColor
                 text: qsTr("Send the active browser tab directly to Simple Download Manager as a standard file (aria2) or media (yt-dlp) download.")
             }
@@ -74,7 +75,7 @@ Rectangle {
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        font.pixelSize: root.fs(12)
+                        font.pixelSize: root.fs(13)
                         font.bold: true
                         color: root.foregroundColor
                         text: qsTr("Chrome / Chromium / Brave / Edge:")
@@ -82,8 +83,10 @@ Rectangle {
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        font.pixelSize: root.fs(11)
-                        color: root.mutedColor
+                        font.pixelSize: root.fs(12)
+                        lineHeight: 1.35
+                        color: root.foregroundColor
+                        opacity: 0.85
                         text: qsTr("1. Open chrome://extensions and enable Developer mode.\n"
                                    + "2. Click Load unpacked and select the extension folder.\n"
                                    + "3. Keep Simple Download Manager open and click the toolbar icon on any page.")
@@ -92,7 +95,7 @@ Rectangle {
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        font.pixelSize: root.fs(12)
+                        font.pixelSize: root.fs(13)
                         font.bold: true
                         color: root.foregroundColor
                         text: qsTr("Firefox:")
@@ -100,8 +103,10 @@ Rectangle {
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        font.pixelSize: root.fs(11)
-                        color: root.mutedColor
+                        font.pixelSize: root.fs(12)
+                        lineHeight: 1.35
+                        color: root.foregroundColor
+                        opacity: 0.85
                         text: qsTr("1. Open about:debugging#/runtime/this-firefox.\n"
                                    + "2. Click Load Temporary Add-on… and select manifest.json inside the extension folder.")
                     }
@@ -112,7 +117,7 @@ Rectangle {
                 Layout.fillWidth: true
                 visible: backend.extensionFolderPath !== ""
                 text: qsTr("Extension folder: %1").arg(backend.extensionFolderPath)
-                font.pixelSize: root.fs(11)
+                font.pixelSize: root.fs(12)
                 color: root.mutedColor
                 elide: Text.ElideMiddle
             }

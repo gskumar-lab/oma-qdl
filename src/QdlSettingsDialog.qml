@@ -98,7 +98,7 @@ Rectangle {
 
                         Label {
                             text: qsTr("Default download folder")
-                            font.pixelSize: root.fs(13)
+                            font.pixelSize: root.fs(14)
                             color: root.foregroundColor
                         }
                         RowLayout {
@@ -122,7 +122,7 @@ Rectangle {
 
                         Label {
                             text: qsTr("Max concurrent downloads")
-                            font.pixelSize: root.fs(13)
+                            font.pixelSize: root.fs(14)
                             color: root.foregroundColor
                         }
                         QdlCombo {
@@ -134,7 +134,7 @@ Rectangle {
 
                         Label {
                             text: qsTr("yt-dlp browser cookies")
-                            font.pixelSize: root.fs(13)
+                            font.pixelSize: root.fs(14)
                             color: root.foregroundColor
                         }
                         QdlCombo {
@@ -154,7 +154,7 @@ Rectangle {
 
                         Label {
                             text: qsTr("Proxy URL")
-                            font.pixelSize: root.fs(13)
+                            font.pixelSize: root.fs(14)
                             color: root.foregroundColor
                         }
                         QdlField {
@@ -169,7 +169,8 @@ Rectangle {
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        font.pixelSize: root.fs(11)
+                        font.pixelSize: root.fs(12)
+                        lineHeight: 1.3
                         color: root.mutedColor
                         text: qsTr("Concurrent downloads and proxy changes apply to new yt-dlp jobs immediately and to aria2c on its next daemon start.")
                     }
@@ -190,7 +191,7 @@ Rectangle {
                             spacing: 2
                             Label {
                                 text: qsTr("App version: v%1").arg(backend.appVersion)
-                                font.pixelSize: root.fs(12)
+                                font.pixelSize: root.fs(13)
                                 font.bold: true
                                 color: root.foregroundColor
                             }
@@ -198,7 +199,7 @@ Rectangle {
                                 Layout.fillWidth: true
                                 visible: backend.updateStatus !== ""
                                 text: backend.updateStatus
-                                font.pixelSize: root.fs(11)
+                                font.pixelSize: root.fs(12)
                                 color: backend.updateAvailable || backend.updateInstalled ? "#5ad27a" : root.mutedColor
                                 elide: Text.ElideRight
                             }
@@ -239,14 +240,15 @@ Rectangle {
 
                     Label {
                         text: qsTr("Shortcuts")
-                        font.pixelSize: root.fs(15)
+                        font.pixelSize: root.fs(16)
                         font.bold: true
                         color: root.foregroundColor
                     }
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        font.pixelSize: root.fs(12)
+                        font.pixelSize: root.fs(13)
+                        lineHeight: 1.35
                         color: root.foregroundColor
                         text: qsTr("Space — add the URL above\n"
                                    + "Ctrl+L — focus the URL field\n"
@@ -268,7 +270,7 @@ Rectangle {
                         Label {
                             Layout.fillWidth: true
                             text: qsTr("Backend: %1").arg(root.backendScriptPath)
-                            font.pixelSize: root.fs(11)
+                            font.pixelSize: root.fs(12)
                             color: root.mutedColor
                             elide: Text.ElideRight
                         }
@@ -289,7 +291,7 @@ Rectangle {
                     Label {
                         Layout.fillWidth: true
                         text: qsTr("Log file: %1").arg(backend.logFilePath)
-                        font.pixelSize: root.fs(11)
+                        font.pixelSize: root.fs(12)
                         color: root.mutedColor
                         elide: Text.ElideMiddle
                     }
@@ -319,7 +321,7 @@ Rectangle {
                                 background: null
                                 color: root.foregroundColor
                                 font.family: "monospace"
-                                font.pixelSize: root.fs(11)
+                                font.pixelSize: root.fs(12)
                                 text: backend.troubleshootingLog || qsTr("No log entries yet.")
                             }
                         }
