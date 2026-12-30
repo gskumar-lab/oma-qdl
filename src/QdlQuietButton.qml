@@ -56,9 +56,11 @@ Button {
 
     contentItem: Label {
         text: control.text
-        color: control.danger ? theme.red
-               : (control.activeChoice || (control.enabled && control.hovered)) ? control.buttonAccent
-               : control.enabled ? control.buttonForeground : theme.muted
+        color: !control.enabled ? theme.muted
+               : control.danger ? theme.red
+               : (control.activeChoice || control.hovered) ? control.buttonAccent
+               : control.buttonForeground
+        opacity: control.enabled ? 1.0 : 0.5
         font.pixelSize: Math.max(9, Math.round(control.labelSize * theme.textSize / 14))
         font.bold: control.activeChoice
         horizontalAlignment: Text.AlignHCenter

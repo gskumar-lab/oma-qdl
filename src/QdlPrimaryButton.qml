@@ -38,6 +38,7 @@ Button {
     contentItem: Label {
         text: control.text
         color: control.buttonForeground
+        opacity: control.enabled ? 1.0 : 0.45
         font.pixelSize: Math.max(9, Math.round(control.labelSize * theme.textSize / 14))
         font.bold: true
         horizontalAlignment: Text.AlignHCenter
