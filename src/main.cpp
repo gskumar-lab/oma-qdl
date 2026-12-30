@@ -37,7 +37,7 @@ int main(int argc, char *argv[]) {
     const bool graphical = first.isEmpty() || first == "open" || !uriArg.isEmpty();
 
     if (first == "-v" || first == "--version") {
-        std::fputs("simple-download-manager 1.4.3\n", stdout);
+        std::fputs("simple-download-manager 1.4.4\n", stdout);
         return 0;
     }
     if (first == "-h" || first == "--help") {
@@ -78,7 +78,7 @@ int main(int argc, char *argv[]) {
     // state — especially the QML engine and its shortcuts — has been destroyed.
     QGuiApplication app(argc, argv);
     app.setApplicationName("simple-download-manager");
-    app.setApplicationVersion("1.4.3");
+    app.setApplicationVersion("1.4.4");
     app.setDesktopFileName("simple-download-manager");
     app.setWindowIcon(QIcon::fromTheme("simple-download-manager", QIcon(":/simple-download-manager.svg")));
     QQuickStyle::setStyle("Material");

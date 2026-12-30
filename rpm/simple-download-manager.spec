@@ -1,5 +1,5 @@
 Name:           simple-download-manager
-Version:        1.4.3
+Version:        1.4.4
 Release:        1%{?dist}
 Summary:        A simple desktop download manager for aria2, torrents, and yt-dlp
 
@@ -52,7 +52,7 @@ install -Dm644 pkgbuild/%{name}.svg %{buildroot}%{_datadir}/icons/hicolor/scalab
 %{_datadir}/icons/hicolor/scalable/apps/%{name}.svg
 
 %changelog
-* Wed Dec 30 2026 SanthoshKumar G <gskumar25792@gmail.com> - 1.4.3-1
+* Wed Dec 30 2026 SanthoshKumar G <gskumar25792@gmail.com> - 1.4.4-1
 - Fix GUI app updates to use pkexec when non-interactive instead of terminal sudo
 - Add --debug stderr logging and logs CLI command
 

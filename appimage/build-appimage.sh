@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PKG_VER="${1:-1.4.3}"
+PKG_VER="${1:-1.4.4}"
 OUT_DIR="${2:-$ROOT_DIR/build}"
 APPDIR="$ROOT_DIR/build/appimage/SimpleDownloadManager.AppDir"
 

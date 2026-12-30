@@ -13,6 +13,11 @@
         <file alias="QdlCloseConfirmDialog.qml">QdlCloseConfirmDialog.qml</file>
         <file alias="QdlExtensionDialog.qml">QdlExtensionDialog.qml</file>
         <file alias="QdlHelpDialog.qml">QdlHelpDialog.qml</file>
+        <file alias="QdlHeaderBar.qml">QdlHeaderBar.qml</file>
+        <file alias="QdlFooterBar.qml">QdlFooterBar.qml</file>
+        <file alias="QdlActiveTab.qml">QdlActiveTab.qml</file>
+        <file alias="QdlQueueTab.qml">QdlQueueTab.qml</file>
+        <file alias="QdlLogTab.qml">QdlLogTab.qml</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/da.json">i18n/da.json</file>
         <file alias="i18n/de.json">i18n/de.json</file>

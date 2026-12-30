@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PKG_VER="1.4.3"
+PKG_VER="1.4.4"
 
 run_priv() {
     if [ "${EUID:-$(id -u)}" -eq 0 ]; then
