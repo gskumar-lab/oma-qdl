@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PKG_VER="1.4.5"
+PKG_VER="1.4.6"
 
 run_priv() {
     if [ "${EUID:-$(id -u)}" -eq 0 ]; then
@@ -74,9 +74,12 @@ if [[ "$distro" == *"arch"* || "$distro_like" == *"arch"* || -f /etc/arch-releas
     cd "$PROJECT_DIR/pkgbuild"
     if [ "${SDM_USE_PKEXEC:-}" = "1" ] || [ ! -t 0 ]; then
         makepkg -f --noconfirm "$@"
-        PKG_FILE="$(ls -t simple-download-manager-*.pkg.tar.* 2>/dev/null | head -n 1 || true)"
+        PKG_FILE="$(ls -t "$PROJECT_DIR"/pkgbuild/simple-download-manager-[0-9]*.pkg.tar.* 2>/dev/null | grep -v '\.sig$' | head -n 1 || true)"
         if [ -n "$PKG_FILE" ]; then
             run_priv pacman -U --noconfirm "$PKG_FILE"
+        else
+            echo "Error: built package not found in $PROJECT_DIR/pkgbuild" >&2
+            exit 1
         fi
     else
         makepkg -fsi "$@"
