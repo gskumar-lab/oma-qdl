@@ -849,7 +849,7 @@ void Backend::pauseAllAndQuit() {
 
 QString Backend::appVersion() const {
     const QString v = QCoreApplication::applicationVersion().trimmed();
-    return v.isEmpty() ? QStringLiteral("1.3.3") : v;
+    return v.isEmpty() ? QStringLiteral("1.4.1") : v;
 }
 
 void Backend::checkForUpdates(bool automatic) {
@@ -867,39 +867,20 @@ void Backend::checkForUpdates(bool automatic) {
     if (!m_network)
         m_network = new QNetworkAccessManager(this);
 
-    QNetworkRequest req(QUrl(QStringLiteral("https://github.com/gskumar-lab/simple-download-manager/releases/latest")));
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("simple-download-manager/%1").arg(appVersion()));
-    req.setTransferTimeout(6000);
-
-    QNetworkReply *reply = m_network->head(req);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, automatic, now]() {
-        const auto err = reply->error();
-        const QString errStr = reply->errorString();
-        const QUrl location = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
-        reply->deleteLater();
+    auto finishWith = [this, automatic, now](const QString &latest, const QString &errorMsg) {
         m_checkingUpdate = false;
-
-        if (err != QNetworkReply::NoError) {
+        if (!errorMsg.isEmpty()) {
             if (!automatic)
-                m_updateStatus = tr("Could not check for updates: %1").arg(errStr);
+                m_updateStatus = errorMsg;
             emit updateStateChanged();
             return;
         }
-
-        const QString locStr = location.toString();
-        const int tagIdx = locStr.lastIndexOf(QStringLiteral("/tag/"));
-        QString latest = tagIdx >= 0 ? locStr.mid(tagIdx + 5).trimmed() : QString();
-        if (latest.startsWith(QLatin1Char('v')))
-            latest.remove(0, 1);
-
         if (latest.isEmpty()) {
             if (!automatic)
                 m_updateStatus = tr("No releases found yet");
             emit updateStateChanged();
             return;
         }
-
         m_lastUpdateCheck = now;
         saveSettings();
         m_latestVersion = latest;
@@ -911,6 +892,70 @@ void Backend::checkForUpdates(bool automatic) {
         else if (!automatic)
             m_updateStatus = tr("Up to date (v%1)").arg(appVersion());
         emit updateStateChanged();
+    };
+
+    QNetworkRequest req(QUrl(QStringLiteral("https://github.com/gskumar-lab/oma-qdl/releases/latest")));
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("simple-download-manager/%1").arg(appVersion()));
+    req.setTransferTimeout(6000);
+
+    QNetworkReply *reply = m_network->head(req);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, finishWith]() {
+        const auto err = reply->error();
+        const QUrl location = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
+        reply->deleteLater();
+
+        if (err == QNetworkReply::NoError) {
+            const QString locStr = location.toString();
+            const int tagIdx = locStr.lastIndexOf(QStringLiteral("/tag/"));
+            if (tagIdx >= 0) {
+                QString latest = locStr.mid(tagIdx + 5).trimmed();
+                if (latest.startsWith(QLatin1Char('v')))
+                    latest.remove(0, 1);
+                if (!latest.isEmpty()) {
+                    finishWith(latest, {});
+                    return;
+                }
+            }
+        }
+
+        // Fall back to repository tags when no GitHub Release object is published.
+        QNetworkRequest tagReq(QUrl(QStringLiteral("https://api.github.com/repos/gskumar-lab/oma-qdl/tags?per_page=10")));
+        tagReq.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("simple-download-manager/%1").arg(appVersion()));
+        tagReq.setRawHeader("Accept", "application/vnd.github+json");
+        tagReq.setTransferTimeout(6000);
+        QNetworkReply *tagReply = m_network->get(tagReq);
+        connect(tagReply, &QNetworkReply::finished, this, [tagReply, finishWith]() {
+            const auto tagErr = tagReply->error();
+            const QString tagErrStr = tagReply->errorString();
+            const QByteArray body = tagReply->readAll();
+            tagReply->deleteLater();
+
+            if (tagErr != QNetworkReply::NoError) {
+                finishWith({}, tr("Could not check for updates: %1").arg(tagErrStr));
+                return;
+            }
+
+            const QJsonDocument doc = QJsonDocument::fromJson(body);
+            if (!doc.isArray()) {
+                finishWith({}, tr("Invalid update response"));
+                return;
+            }
+
+            QString bestStr;
+            QVersionNumber bestVer;
+            for (const QJsonValue &val : doc.array()) {
+                QString name = val.toObject().value(QStringLiteral("name")).toString().trimmed();
+                if (name.startsWith(QLatin1Char('v')))
+                    name.remove(0, 1);
+                const QVersionNumber parsed = QVersionNumber::fromString(name);
+                if (!parsed.isNull() && (bestVer.isNull() || parsed > bestVer)) {
+                    bestVer = parsed;
+                    bestStr = name;
+                }
+            }
+            finishWith(bestStr, {});
+        });
     });
 }
 
