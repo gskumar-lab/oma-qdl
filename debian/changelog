@@ -1,3 +1,10 @@
+simple-download-manager (1.4.3-1) unstable; urgency=medium
+
+  * Fix GUI app updates to use pkexec when non-interactive instead of terminal sudo.
+  * Add --debug stderr logging and `logs [--clear]` CLI command.
+
+ -- SanthoshKumar G <gskumar25792@gmail.com>  Wed, 30 Dec 2026 21:40:00 +0530
+
 simple-download-manager (1.4.2-1) unstable; urgency=medium
 
   * Improve font readability, contrast, and themed dropdown submenus across all pop-ups.

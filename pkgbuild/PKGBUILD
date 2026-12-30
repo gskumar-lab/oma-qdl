@@ -1,5 +1,5 @@
 pkgname=simple-download-manager
-pkgver=1.4.2
+pkgver=1.4.3
 pkgrel=1
 pkgdesc='A simple desktop download manager for aria2, torrents, and yt-dlp'
 arch=('x86_64' 'aarch64')

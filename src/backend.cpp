@@ -23,6 +23,7 @@
 #include <QTimer>
 #include <QUrlQuery>
 #include <QVersionNumber>
+#include <cstdio>
 
 Backend::Backend(QObject *parent) : QObject(parent) {
     loadSettings();
@@ -121,10 +122,14 @@ QJsonObject Backend::command(const QStringList &args, QString *error, int timeou
 
     const QString standardError = QString::fromUtf8(process.readAllStandardError()).trimmed();
     if (process.exitCode() != 0) {
+        const QString err = standardError.isEmpty() ? tr("The downloader script failed") : standardError;
+        logMessage(QStringLiteral("CMD failed (%1): %2").arg(args.join(' '), err));
         if (error)
-            *error = standardError.isEmpty() ? tr("The downloader script failed") : standardError;
+            *error = err;
         return {};
     }
+    if (!qEnvironmentVariableIsEmpty("SDM_DEBUG"))
+        logMessage(QStringLiteral("CMD ok: %1").arg(args.join(' ')));
 
     QJsonParseError parseError;
     const QJsonDocument document = QJsonDocument::fromJson(process.readAllStandardOutput(), &parseError);
@@ -849,7 +854,7 @@ void Backend::pauseAllAndQuit() {
 
 QString Backend::appVersion() const {
     const QString v = QCoreApplication::applicationVersion().trimmed();
-    return v.isEmpty() ? QStringLiteral("1.4.2") : v;
+    return v.isEmpty() ? QStringLiteral("1.4.3") : v;
 }
 
 void Backend::checkForUpdates(bool automatic) {
@@ -984,10 +989,21 @@ void Backend::applyAppUpdate() {
     m_updateInstalled = false;
     m_updateStatus = tr("Pulling latest changes and rebuilding…");
     emit updateStateChanged();
+    logMessage(QStringLiteral("Starting app update in %1").arg(repoDir));
 
     delete m_updateProcess;
     m_updateProcess = new QProcess(this);
     m_updateProcess->setProcessChannelMode(QProcess::MergedChannels);
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("SDM_USE_PKEXEC"), QStringLiteral("1"));
+    m_updateProcess->setProcessEnvironment(env);
+    connect(m_updateProcess, &QProcess::readyReadStandardOutput, this, [this]() {
+        if (!m_updateProcess)
+            return;
+        const QString chunk = QString::fromUtf8(m_updateProcess->peek(m_updateProcess->bytesAvailable()));
+        for (const QString &line : chunk.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+            logMessage(QStringLiteral("Update: ") + line.trimmed());
+    });
     connect(m_updateProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             [this, repoDir](int exitCode, QProcess::ExitStatus status) {
                 const QString out = QString::fromUtf8(m_updateProcess->readAllStandardOutput()).trimmed();
@@ -1100,6 +1116,10 @@ void Backend::logMessage(const QString &message) {
     if (file.open(QIODevice::Append | QIODevice::Text)) {
         file.write(line.toUtf8());
         file.write("\n");
+    }
+    if (qobject_cast<QGuiApplication *>(QCoreApplication::instance()) ||
+        !qEnvironmentVariableIsEmpty("SDM_DEBUG")) {
+        std::fputs(qPrintable(line + QLatin1Char('\n')), stderr);
     }
     emit troubleshootingLogChanged();
 }

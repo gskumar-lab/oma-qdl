@@ -221,6 +221,10 @@ QDL_RPC_PORT=6899 XDG_DATA_HOME="$TMP/data" bash "$ROOT/data/integrated-download
 
 # Dependency status and verification commands work in both the binary and script.
 "$BIN" deps verify | jq -e '.ok == true and (.data.dependencies | length) == 8' > /dev/null
+"$BIN" --debug snapshot 2>"$TMP/debug.log" | jq -e '.ok == true' > /dev/null
+grep -q 'CMD ok: --json snapshot' "$TMP/debug.log"
+XDG_DATA_HOME="$TMP/xdg" "$BIN" logs | jq -e '.ok == true and (.data.lines | length) >= 1' > /dev/null
+XDG_DATA_HOME="$TMP/xdg" "$BIN" logs --clear | jq -e '.ok == true and .cleared == true' > /dev/null
 bash "$ROOT/data/integrated-downloader.sh" --json deps | jq -e '.ok == true and (.data.dependencies | length) == 8' > /dev/null
 if PATH="$TMP/fakebin" bash "$ROOT/data/integrated-downloader.sh" --check-deps > /dev/null 2>&1; then
   echo "--check-deps should fail when required dependencies are missing" >&2

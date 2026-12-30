@@ -4,6 +4,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
@@ -39,6 +40,23 @@ int runCli(Backend &backend, const QStringList &arguments) {
         return fail("Missing command. Try 'simple-download-manager open' for the window.");
 
     const QString command = args.takeFirst();
+
+    if (command == "logs") {
+        if (args.contains("--clear")) {
+            backend.clearTroubleshootingLog();
+            return print(QJsonObject{{"ok", true}, {"cleared", true}, {"path", backend.logFilePath()}});
+        }
+        QJsonArray lines;
+        QFile file(backend.logFilePath());
+        if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            while (!file.atEnd()) {
+                const QString line = QString::fromUtf8(file.readLine()).trimmed();
+                if (!line.isEmpty())
+                    lines.append(line);
+            }
+        }
+        return print(QJsonObject{{"ok", true}, {"data", QJsonObject{{"path", backend.logFilePath()}, {"lines", lines}}}});
+    }
 
     if (command == "deps") {
         const QString sub = args.value(0);

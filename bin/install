@@ -2,14 +2,24 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PKG_VER="1.4.2"
+PKG_VER="1.4.3"
+
+run_priv() {
+    if [ "${EUID:-$(id -u)}" -eq 0 ]; then
+        "$@"
+    elif { [ "${SDM_USE_PKEXEC:-}" = "1" ] || [ ! -t 0 ]; } && command -v pkexec >/dev/null 2>&1; then
+        pkexec "$@"
+    else
+        sudo "$@"
+    fi
+}
 
 install_latest_ytdlp() {
     local current_ver current_year arch asset_url p latest_ver need_download=true
     if [ -x /usr/local/bin/yt-dlp ]; then
         current_ver="$(/usr/local/bin/yt-dlp --version 2>/dev/null || true)"
         echo "==> Updating /usr/local/bin/yt-dlp (${current_ver:-unknown}) from GitHub..."
-        if sudo /usr/local/bin/yt-dlp -U; then
+        if run_priv /usr/local/bin/yt-dlp -U; then
             need_download=false
         fi
     fi
@@ -23,8 +33,8 @@ install_latest_ytdlp() {
         esac
 
         echo "==> Installing latest official yt-dlp to /usr/local/bin/yt-dlp..."
-        sudo curl -fsSL "$asset_url" -o /usr/local/bin/yt-dlp
-        sudo chmod a+rx /usr/local/bin/yt-dlp
+        run_priv curl -fsSL "$asset_url" -o /usr/local/bin/yt-dlp
+        run_priv chmod a+rx /usr/local/bin/yt-dlp
     fi
 
     # Replace any older yt-dlp copy anywhere in PATH or standard bin directories
@@ -41,7 +51,7 @@ install_latest_ytdlp() {
             if [ -w "$(dirname "$p")" ]; then
                 ln -sf /usr/local/bin/yt-dlp "$p"
             else
-                sudo ln -sf /usr/local/bin/yt-dlp "$p"
+                run_priv ln -sf /usr/local/bin/yt-dlp "$p"
             fi
         fi
     done < <({ type -aP yt-dlp 2>/dev/null || true; printf '%s\n' /usr/bin/yt-dlp "$HOME/.local/bin/yt-dlp"; } | awk '!seen[$0]++')
@@ -62,7 +72,15 @@ fi
 if [[ "$distro" == *"arch"* || "$distro_like" == *"arch"* || -f /etc/arch-release ]] && command -v makepkg >/dev/null 2>&1; then
     echo "==> Arch-based distribution detected. Installing dependencies and package via makepkg..."
     cd "$PROJECT_DIR/pkgbuild"
-    makepkg -fsi "$@"
+    if [ "${SDM_USE_PKEXEC:-}" = "1" ] || [ ! -t 0 ]; then
+        makepkg -f --noconfirm "$@"
+        PKG_FILE="$(ls -t simple-download-manager-*.pkg.tar.* 2>/dev/null | head -n 1 || true)"
+        if [ -n "$PKG_FILE" ]; then
+            run_priv pacman -U --noconfirm "$PKG_FILE"
+        fi
+    else
+        makepkg -fsi "$@"
+    fi
     install_latest_ytdlp
 elif [[ "$distro" =~ ^(debian|ubuntu|linuxmint|pop|elementary|zorin|kali|neon)$ || "$distro_like" =~ (debian|ubuntu) || -f /etc/debian_version ]] && command -v dpkg-deb >/dev/null 2>&1; then
     echo "==> Debian/Ubuntu/Mint-based distribution detected."
@@ -97,14 +115,14 @@ elif [[ "$distro" =~ ^(debian|ubuntu|linuxmint|pop|elementary|zorin|kali|neon)$ 
     done
     if [ "${#MISSING_DEPS[@]}" -gt 0 ]; then
         echo "==> Installing missing build/runtime dependencies: ${MISSING_DEPS[*]}"
-        sudo apt-get update
-        sudo apt-get install -y "${MISSING_DEPS[@]}"
+        run_priv apt-get update
+        run_priv apt-get install -y "${MISSING_DEPS[@]}"
     fi
 
     # Always remove the APT yt-dlp package if present so /usr/local/bin/yt-dlp is used
     if dpkg-query -W -f='${Status}' yt-dlp 2>/dev/null | grep -q "install ok installed"; then
         echo "==> Removing outdated APT yt-dlp package..."
-        sudo apt-get purge -y yt-dlp || true
+        run_priv apt-get purge -y yt-dlp || true
     fi
 
     # Debian/Ubuntu/Mint APT repositories ship outdated yt-dlp releases that fail
@@ -118,9 +136,9 @@ elif [[ "$distro" =~ ^(debian|ubuntu|linuxmint|pop|elementary|zorin|kali|neon)$ 
     DEB_FILE="$PROJECT_DIR/build/simple-download-manager_${PKG_VER}_${ARCH}.deb"
     if [ -f "$DEB_FILE" ]; then
         if command -v apt >/dev/null 2>&1; then
-            sudo apt install -y --no-install-recommends --reinstall "$DEB_FILE"
+            run_priv apt install -y --no-install-recommends --reinstall "$DEB_FILE"
         else
-            sudo dpkg -i "$DEB_FILE"
+            run_priv dpkg -i "$DEB_FILE"
         fi
         echo "==> simple-download-manager Debian package installed successfully."
     fi
@@ -153,7 +171,7 @@ elif [[ "$distro" =~ ^(fedora|rhel|centos|rocky|almalinux)$ || "$distro_like" =~
     done
     if [ "${#MISSING_DEPS[@]}" -gt 0 ]; then
         echo "==> Installing missing build/runtime dependencies: ${MISSING_DEPS[*]}"
-        sudo dnf install -y "${MISSING_DEPS[@]}"
+        run_priv dnf install -y "${MISSING_DEPS[@]}"
     fi
     install_latest_ytdlp
 
@@ -161,7 +179,7 @@ elif [[ "$distro" =~ ^(fedora|rhel|centos|rocky|almalinux)$ || "$distro_like" =~
     "$PROJECT_DIR/rpm/build-rpm.sh"
     RPM_FILE=$(find "$PROJECT_DIR/build/rpmbuild/RPMS" -name "*.rpm" 2>/dev/null | head -n 1)
     if [ -n "$RPM_FILE" ]; then
-        sudo dnf install -y "$RPM_FILE"
+        run_priv dnf install -y "$RPM_FILE"
         echo "==> simple-download-manager RPM package installed successfully."
     fi
 elif [[ "$distro" == *"suse"* || "$distro_like" == *"suse"* || -f /etc/SuSE-release ]] && command -v zypper >/dev/null 2>&1; then
@@ -191,7 +209,7 @@ elif [[ "$distro" == *"suse"* || "$distro_like" == *"suse"* || -f /etc/SuSE-rele
     done
     if [ "${#MISSING_DEPS[@]}" -gt 0 ]; then
         echo "==> Installing missing build/runtime dependencies: ${MISSING_DEPS[*]}"
-        sudo zypper install -y "${MISSING_DEPS[@]}"
+        run_priv zypper install -y "${MISSING_DEPS[@]}"
     fi
     install_latest_ytdlp
 
@@ -199,24 +217,24 @@ elif [[ "$distro" == *"suse"* || "$distro_like" == *"suse"* || -f /etc/SuSE-rele
     "$PROJECT_DIR/rpm/build-rpm.sh"
     RPM_FILE=$(find "$PROJECT_DIR/build/rpmbuild/RPMS" -name "*.rpm" 2>/dev/null | head -n 1)
     if [ -n "$RPM_FILE" ]; then
-        sudo zypper install -y --allow-unsigned-rpm "$RPM_FILE"
+        run_priv zypper install -y --allow-unsigned-rpm "$RPM_FILE"
         echo "==> simple-download-manager RPM package installed successfully."
     fi
 else
     echo "==> Building and installing simple-download-manager directly into system (/usr/local)..."
     "$PROJECT_DIR/bin/build"
-    sudo install -Dm755 "$PROJECT_DIR/build/simple-download-manager" /usr/local/bin/simple-download-manager
-    sudo install -Dm755 "$PROJECT_DIR/data/integrated-downloader.sh" /usr/local/share/simple-download-manager/integrated-downloader.sh
-    sudo install -d /usr/local/share/simple-download-manager/extension
-    sudo cp -r "$PROJECT_DIR/extension/." /usr/local/share/simple-download-manager/extension/
-    sudo install -Dm644 "$PROJECT_DIR/LICENSE" /usr/local/share/licenses/simple-download-manager/LICENSE
-    sudo install -Dm644 "$PROJECT_DIR/pkgbuild/simple-download-manager.desktop" /usr/local/share/applications/simple-download-manager.desktop
-    sudo install -Dm644 "$PROJECT_DIR/pkgbuild/simple-download-manager.svg" /usr/local/share/icons/hicolor/scalable/apps/simple-download-manager.svg
+    run_priv install -Dm755 "$PROJECT_DIR/build/simple-download-manager" /usr/local/bin/simple-download-manager
+    run_priv install -Dm755 "$PROJECT_DIR/data/integrated-downloader.sh" /usr/local/share/simple-download-manager/integrated-downloader.sh
+    run_priv install -d /usr/local/share/simple-download-manager/extension
+    run_priv cp -r "$PROJECT_DIR/extension/." /usr/local/share/simple-download-manager/extension/
+    run_priv install -Dm644 "$PROJECT_DIR/LICENSE" /usr/local/share/licenses/simple-download-manager/LICENSE
+    run_priv install -Dm644 "$PROJECT_DIR/pkgbuild/simple-download-manager.desktop" /usr/local/share/applications/simple-download-manager.desktop
+    run_priv install -Dm644 "$PROJECT_DIR/pkgbuild/simple-download-manager.svg" /usr/local/share/icons/hicolor/scalable/apps/simple-download-manager.svg
     if command -v update-desktop-database >/dev/null 2>&1; then
-        sudo update-desktop-database /usr/local/share/applications 2>/dev/null || true
+        run_priv update-desktop-database /usr/local/share/applications 2>/dev/null || true
     fi
     if command -v gtk-update-icon-cache >/dev/null 2>&1; then
-        sudo gtk-update-icon-cache -f -t /usr/local/share/icons/hicolor 2>/dev/null || true
+        run_priv gtk-update-icon-cache -f -t /usr/local/share/icons/hicolor 2>/dev/null || true
     fi
     install_latest_ytdlp
     echo "==> simple-download-manager installed successfully to /usr/local/bin/simple-download-manager"
