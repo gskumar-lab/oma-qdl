@@ -65,6 +65,39 @@ int runCli(Backend &backend, const QStringList &arguments) {
             return print(backend.dependencyReport());
         }
         if (sub == "install") {
+#ifdef Q_OS_WIN
+            backend.verifyDependencies();
+            const QVariantList deps = backend.dependencies();
+            bool needAria2 = false, needYtdlp = false, needFfmpeg = false;
+            for (const QVariant &v : deps) {
+                const QVariantMap m = v.toMap();
+                const QString id = m.value("id").toString();
+                const bool ok = m.value("installed").toBool() && !m.value("outdated").toBool();
+                if (id == "aria2c" && !ok) needAria2 = true;
+                if (id == "yt-dlp" && !ok) needYtdlp = true;
+                if (id == "ffmpeg" && !ok) needFfmpeg = true;
+            }
+            if (needAria2 || needYtdlp || needFfmpeg) {
+                const QString ps = Backend::windowsDepsInstallerScript(
+                    Backend::managedBinDir(), needAria2, needYtdlp, needFfmpeg);
+                QProcess process;
+                process.setProcessChannelMode(QProcess::MergedChannels);
+                process.start(QStringLiteral("powershell.exe"),
+                              {QStringLiteral("-NoProfile"), QStringLiteral("-NonInteractive"),
+                               QStringLiteral("-ExecutionPolicy"), QStringLiteral("Bypass"),
+                               QStringLiteral("-Command"), ps});
+                if (!process.waitForStarted(3000))
+                    return fail("Could not start PowerShell installer");
+                if (!process.waitForFinished(-1))
+                    return fail("Dependency installer did not finish");
+                if (process.exitCode() != 0) {
+                    const QString output = QString::fromUtf8(process.readAll()).trimmed();
+                    return fail(output.isEmpty() ? "Dependency installation failed" : output);
+                }
+            }
+            backend.verifyDependencies();
+            return print(backend.dependencyReport());
+#else
             const QString program = backend.scriptPath();
             if (program.isEmpty())
                 return fail("The downloader script is not installed");
@@ -81,6 +114,7 @@ int runCli(Backend &backend, const QStringList &arguments) {
             }
             backend.verifyDependencies();
             return print(backend.dependencyReport());
+#endif
         }
         return fail("Unknown deps subcommand: " + sub);
     }

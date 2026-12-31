@@ -1,12 +1,18 @@
 // simple-download-manager — a small desktop window for Simple Download Manager.
 
+#include <QAction>
+#include <QApplication>
 #include <QCoreApplication>
 #include <QDir>
-#include <QGuiApplication>
 #include <QIcon>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QMenu>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
+#include <QQuickWindow>
+#include <QSystemTrayIcon>
 #include <QUrl>
 #include <cstdio>
 
@@ -37,7 +43,7 @@ int main(int argc, char *argv[]) {
     const bool graphical = first.isEmpty() || first == "open" || !uriArg.isEmpty();
 
     if (first == "-v" || first == "--version") {
-        std::fputs("simple-download-manager 1.4.6\n", stdout);
+        std::fputs("simple-download-manager 1.5.0\n", stdout);
         return 0;
     }
     if (first == "-h" || first == "--help") {
@@ -76,19 +82,41 @@ int main(int argc, char *argv[]) {
 
     // Keep the application object alive until every QObject with Qt-owned
     // state — especially the QML engine and its shortcuts — has been destroyed.
-    QGuiApplication app(argc, argv);
+    QApplication app(argc, argv);
     app.setApplicationName("simple-download-manager");
-    app.setApplicationVersion("1.4.6");
+    app.setApplicationVersion("1.5.0");
+#ifndef Q_OS_WIN
     app.setDesktopFileName("simple-download-manager");
-    app.setWindowIcon(QIcon::fromTheme("simple-download-manager", QIcon(":/simple-download-manager.svg")));
+#endif
+    const QIcon appIcon = QIcon::fromTheme("simple-download-manager", QIcon(":/simple-download-manager.svg"));
+    app.setWindowIcon(appIcon);
     QQuickStyle::setStyle("Material");
+
+    const QString serverName = Backend::singleInstanceServerName();
+    if (qEnvironmentVariableIsEmpty("SDM_ALLOW_MULTI_INSTANCE")) {
+        QLocalSocket probe;
+        probe.connectToServer(serverName);
+        if (probe.waitForConnected(250)) {
+            const QByteArray payload = (uriArg.isEmpty() ? QStringLiteral("SHOW") : uriArg).toUtf8();
+            probe.write(payload);
+            probe.flush();
+            probe.waitForBytesWritten(250);
+            probe.disconnectFromServer();
+            return 0;
+        }
+    }
 
     Translator translator;
     app.installTranslator(&translator);
 
     Backend backend;
+#ifdef Q_OS_WIN
+    Backend::registerWindowsUriScheme(QCoreApplication::applicationFilePath());
+#endif
     Theme theme;
+#ifndef Q_OS_WIN
     theme.setFollowOmarchy(QDir(QDir::homePath() + QStringLiteral("/.local/state/omarchy/current")).exists());
+#endif
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
@@ -97,6 +125,64 @@ int main(int argc, char *argv[]) {
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
+
+    auto *mainWindow = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    auto showWindow = [mainWindow]() {
+        if (!mainWindow)
+            return;
+        mainWindow->show();
+        mainWindow->raise();
+        mainWindow->requestActivate();
+    };
+
+    QLocalServer instanceServer;
+    if (qEnvironmentVariableIsEmpty("SDM_ALLOW_MULTI_INSTANCE")) {
+        QLocalServer::removeServer(serverName);
+        if (instanceServer.listen(serverName)) {
+            QObject::connect(&instanceServer, &QLocalServer::newConnection, &app, [&]() {
+                while (QLocalSocket *client = instanceServer.nextPendingConnection()) {
+                    QObject::connect(client, &QLocalSocket::readyRead, &app, [client, &backend, showWindow]() {
+                        const QString msg = QString::fromUtf8(client->readAll()).trimmed();
+                        if (msg.startsWith(QStringLiteral("simple-download-manager://"), Qt::CaseInsensitive))
+                            backend.handleUri(msg);
+                        showWindow();
+                        client->disconnectFromServer();
+                    });
+                    QObject::connect(client, &QLocalSocket::disconnected, client, &QObject::deleteLater);
+                }
+            });
+        }
+    }
+
+    QSystemTrayIcon *trayIcon = nullptr;
+    if (QSystemTrayIcon::isSystemTrayAvailable()) {
+        trayIcon = new QSystemTrayIcon(appIcon, &app);
+        trayIcon->setToolTip(QStringLiteral("Simple Download Manager"));
+        auto *trayMenu = new QMenu();
+        QObject::connect(&app, &QCoreApplication::aboutToQuit, trayMenu, &QObject::deleteLater);
+        QAction *showAction = trayMenu->addAction(QObject::tr("Show Window"));
+        QAction *quitAction = trayMenu->addAction(QObject::tr("Quit"));
+        QObject::connect(showAction, &QAction::triggered, &app, showWindow);
+        QObject::connect(quitAction, &QAction::triggered, &app, &QCoreApplication::quit);
+        trayIcon->setContextMenu(trayMenu);
+        QObject::connect(trayIcon, &QSystemTrayIcon::activated, &app, [showWindow](QSystemTrayIcon::ActivationReason reason) {
+            if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick)
+                showWindow();
+        });
+        trayIcon->show();
+
+        QObject::connect(&backend, &Backend::taskFinished, trayIcon, [trayIcon](const QString &text) {
+#ifdef Q_OS_WIN
+            trayIcon->showMessage(QObject::tr("Download completed"), Backend::logValue(text),
+                                  QSystemTrayIcon::Information, 5000);
+#else
+            if (qEnvironmentVariable("SDM_NATIVE_ENGINE") == QStringLiteral("1")) {
+                trayIcon->showMessage(QObject::tr("Download completed"), Backend::logValue(text),
+                                      QSystemTrayIcon::Information, 5000);
+            }
+#endif
+        });
+    }
 
     if (!uriArg.isEmpty())
         backend.handleUri(uriArg);

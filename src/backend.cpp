@@ -1,9 +1,11 @@
 #include "backend.h"
+#include "engine.h"
 #include "portalpicker.h"
 
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -26,6 +28,7 @@
 #include <cstdio>
 
 Backend::Backend(QObject *parent) : QObject(parent) {
+    m_engine = new DownloaderEngine(this);
     loadSettings();
     scanDependencies();
     logMessage(QStringLiteral("Started (script: %1, required missing: %2)")
@@ -34,6 +37,7 @@ Backend::Backend(QObject *parent) : QObject(parent) {
     m_portalPicker = new PortalPicker(this);
     connect(m_portalPicker, &PortalPicker::folderPicked, this, &Backend::folderPicked);
     connect(m_portalPicker, &PortalPicker::filePicked, this, &Backend::torrentPicked);
+    connect(m_engine, &DownloaderEngine::jobFinished, this, [this]() { refreshQuietly(); });
     // Headless CLI commands construct a QCoreApplication and never run an
     // event loop, so there is no point starting a background snapshot there.
     if (qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
@@ -96,7 +100,29 @@ QString Backend::scriptPath() const {
     return {};
 }
 
+bool Backend::useNativeEngine() const {
+#ifdef Q_OS_WIN
+    return envOverride("SDM_SCRIPT", "OMA_QDL_SCRIPT").isEmpty();
+#else
+    return qEnvironmentVariable("SDM_NATIVE_ENGINE") == QStringLiteral("1")
+           && envOverride("SDM_SCRIPT", "OMA_QDL_SCRIPT").isEmpty();
+#endif
+}
+
 QJsonObject Backend::command(const QStringList &args, QString *error, int timeoutMs) {
+    if (useNativeEngine() && m_engine) {
+        m_engine->setEnvironment(scriptEnvironment());
+        QString engineErr;
+        const QJsonValue res = m_engine->execute(args, &engineErr);
+        if (!engineErr.isEmpty()) {
+            logMessage(QStringLiteral("CMD failed (%1): %2").arg(args.join(' '), engineErr));
+            if (error)
+                *error = engineErr;
+            return {};
+        }
+        return QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("data"), res}};
+    }
+
     const QString program = scriptPath();
     if (program.isEmpty()) {
         if (error)
@@ -200,6 +226,19 @@ void Backend::requestRefresh(bool quiet, bool afterAction) {
 }
 
 void Backend::startRefresh() {
+    if (useNativeEngine() && m_engine) {
+        setBusy(!m_refreshQuiet);
+        m_engine->setEnvironment(scriptEnvironment());
+        QString err;
+        const QJsonValue snap = m_engine->execute({QStringLiteral("--json"), QStringLiteral("snapshot")}, &err);
+        if (err.isEmpty() && snap.isObject() && !m_discardCurrentRefresh)
+            applySnapshot(snap.toObject());
+        m_discardCurrentRefresh = false;
+        m_refreshPending = false;
+        setBusy(false);
+        return;
+    }
+
     const QString program = scriptPath();
     if (program.isEmpty()) {
         setBusy(false);
@@ -423,6 +462,24 @@ QVariantList Backend::formats(const QString &url, bool playlist) {
 // of the blocking helper above.
 void Backend::fetchFormats(const QString &url, bool playlist) {
     const QString trimmed = url.trimmed();
+    if (useNativeEngine() && m_engine) {
+        if (trimmed.isEmpty()) {
+            const QString message = tr("Enter a URL first");
+            setStatus(message);
+            emit formatsFailed(message);
+            return;
+        }
+        m_engine->setEnvironment(scriptEnvironment());
+        m_engine->fetchFormats(
+            trimmed, playlist,
+            [this](const QVariantList &list) { emit formatsReady(list); },
+            [this](const QString &message) {
+                setStatus(message);
+                emit formatsFailed(message);
+            });
+        return;
+    }
+
     const QString program = scriptPath();
     if (trimmed.isEmpty() || program.isEmpty()) {
         const QString message = trimmed.isEmpty() ? tr("Enter a URL first")
@@ -649,9 +706,22 @@ QString Backend::resolveCompletedPath(const QVariantMap &item) const {
 
 void Backend::launch(const QString &target) {
     const QString override = envOverride("SDM_OPEN", "OMA_QDL_OPEN");
-    const QString program = override.isEmpty() ? QStringLiteral("xdg-open") : override;
-    if (!QProcess::startDetached(program, {target}))
+    if (!override.isEmpty()) {
+        if (!QProcess::startDetached(override, {target}))
+            setStatus(tr("Could not open %1").arg(target));
+        return;
+    }
+#ifdef Q_OS_WIN
+    const QUrl url = QFileInfo::exists(target) ? QUrl::fromLocalFile(target) : QUrl::fromUserInput(target);
+    if (!QDesktopServices::openUrl(url))
         setStatus(tr("Could not open %1").arg(target));
+#else
+    if (!QProcess::startDetached(QStringLiteral("xdg-open"), {target})) {
+        const QUrl url = QFileInfo::exists(target) ? QUrl::fromLocalFile(target) : QUrl::fromUserInput(target);
+        if (!QDesktopServices::openUrl(url))
+            setStatus(tr("Could not open %1").arg(target));
+    }
+#endif
 }
 
 void Backend::copyText(const QString &text) {
@@ -689,6 +759,15 @@ void Backend::revealCompleted(const QVariantMap &item) {
         return;
     }
     const QFileInfo info(path);
+#ifdef Q_OS_WIN
+    if (envOverride("SDM_OPEN", "OMA_QDL_OPEN").isEmpty() && !info.isDir()) {
+        const QString arg = QStringLiteral("/select,") + QDir::toNativeSeparators(info.absoluteFilePath());
+        if (!QProcess::startDetached(QStringLiteral("explorer.exe"), {arg}))
+            launch(info.absolutePath());
+        setStatus(tr("Showing %1").arg(info.fileName()));
+        return;
+    }
+#endif
     launch(info.isDir() ? info.absoluteFilePath() : info.absolutePath());
     setStatus(tr("Showing %1").arg(info.fileName()));
 }
@@ -757,8 +836,102 @@ void Backend::saveSettings() const {
     settings.sync();
 }
 
+QString Backend::managedBinDir() {
+    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/bin");
+}
+
+QString Backend::singleInstanceServerName() {
+    QString user = qEnvironmentVariable("USER");
+    if (user.isEmpty())
+        user = qEnvironmentVariable("USERNAME");
+    if (user.isEmpty())
+        user = QStringLiteral("default");
+    static const QRegularExpression bad(QStringLiteral("[^A-Za-z0-9_-]"));
+    user.replace(bad, QStringLiteral("_"));
+    return QStringLiteral("simple-download-manager-") + user;
+}
+
+void Backend::registerWindowsUriScheme(const QString &exePath) {
+#ifdef Q_OS_WIN
+    if (exePath.isEmpty())
+        return;
+    const QString nativeExe = QDir::toNativeSeparators(exePath);
+    QSettings reg(QStringLiteral("HKEY_CURRENT_USER\\Software\\Classes\\simple-download-manager"),
+                  QSettings::NativeFormat);
+    reg.setValue(QStringLiteral("."), QStringLiteral("URL:Simple Download Manager Protocol"));
+    reg.setValue(QStringLiteral("URL Protocol"), QString());
+    reg.setValue(QStringLiteral("DefaultIcon/."), QStringLiteral("\"%1\",0").arg(nativeExe));
+    reg.setValue(QStringLiteral("shell/open/command/."),
+                 QStringLiteral("\"%1\" ").arg(nativeExe) + QStringLiteral("\"%1\""));
+    reg.sync();
+#else
+    Q_UNUSED(exePath)
+#endif
+}
+
+QString Backend::windowsDepsInstallerScript(const QString &binDir, bool installAria2,
+                                            bool installYtdlp, bool installFfmpeg) {
+    QString quotedBin = binDir;
+    quotedBin.replace(QLatin1Char('\''), QStringLiteral("''"));
+    QString script = QStringLiteral(
+        "$ErrorActionPreference = 'Stop'\n"
+        "$binDir = '%1'\n"
+        "New-Item -ItemType Directory -Force -Path $binDir | Out-Null\n"
+        "$tmp = Join-Path $env:TEMP ('sdm-deps-' + [guid]::NewGuid().ToString('N').Substring(0,8))\n"
+        "New-Item -ItemType Directory -Force -Path $tmp | Out-Null\n"
+        "try {\n").arg(quotedBin);
+    if (installYtdlp) {
+        script += QStringLiteral(
+            "  Write-Output 'Installing latest yt-dlp.exe...'\n"
+            "  $ytUrl = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe'\n"
+            "  Invoke-WebRequest -Uri $ytUrl -OutFile (Join-Path $binDir 'yt-dlp.exe')\n");
+    }
+    if (installAria2) {
+        script += QStringLiteral(
+            "  Write-Output 'Installing aria2c.exe...'\n"
+            "  $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/aria2/aria2/releases/latest'\n"
+            "  $asset = $rel.assets | Where-Object { $_.name -match 'win-64bit.*\\.zip$' } | Select-Object -First 1\n"
+            "  if (-not $asset) { throw 'aria2 Windows archive not found' }\n"
+            "  $zip = Join-Path $tmp 'aria2.zip'\n"
+            "  Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip\n"
+            "  Expand-Archive -Path $zip -DestinationPath (Join-Path $tmp 'aria2') -Force\n"
+            "  $exe = Get-ChildItem -Path (Join-Path $tmp 'aria2') -Recurse -Filter 'aria2c.exe' | Select-Object -First 1\n"
+            "  if (-not $exe) { throw 'aria2c.exe missing from archive' }\n"
+            "  Copy-Item -Path $exe.FullName -Destination (Join-Path $binDir 'aria2c.exe') -Force\n");
+    }
+    if (installFfmpeg) {
+        script += QStringLiteral(
+            "  Write-Output 'Installing ffmpeg.exe...'\n"
+            "  $ffUrl = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'\n"
+            "  $zip = Join-Path $tmp 'ffmpeg.zip'\n"
+            "  Invoke-WebRequest -Uri $ffUrl -OutFile $zip\n"
+            "  Expand-Archive -Path $zip -DestinationPath (Join-Path $tmp 'ffmpeg') -Force\n"
+            "  foreach ($name in @('ffmpeg.exe', 'ffprobe.exe')) {\n"
+            "    $exe = Get-ChildItem -Path (Join-Path $tmp 'ffmpeg') -Recurse -Filter $name | Select-Object -First 1\n"
+            "    if ($exe) { Copy-Item -Path $exe.FullName -Destination (Join-Path $binDir $name) -Force }\n"
+            "  }\n");
+    }
+    script += QStringLiteral(
+        "} finally {\n"
+        "  Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $tmp\n"
+        "}\n");
+    return script;
+}
+
 QProcessEnvironment Backend::scriptEnvironment() const {
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+#ifdef Q_OS_WIN
+    const QStringList extraDirs = {
+        managedBinDir(),
+        QCoreApplication::applicationDirPath(),
+        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("bin")),
+    };
+    const QString existingPath = env.value(QStringLiteral("PATH"));
+    QStringList parts = extraDirs;
+    if (!existingPath.isEmpty())
+        parts << existingPath;
+    env.insert(QStringLiteral("PATH"), parts.join(QDir::listSeparator()));
+#endif
     if (!m_defaultDownloadDir.isEmpty())
         env.insert(QStringLiteral("QDL_DOWNLOAD_DIR"), m_defaultDownloadDir);
     env.insert(QStringLiteral("QDL_MAX_CONCURRENT"), QString::number(m_maxConcurrentDownloads));
@@ -854,7 +1027,7 @@ void Backend::pauseAllAndQuit() {
 
 QString Backend::appVersion() const {
     const QString v = QCoreApplication::applicationVersion().trimmed();
-    return v.isEmpty() ? QStringLiteral("1.4.6") : v;
+    return v.isEmpty() ? QStringLiteral("1.5.0") : v;
 }
 
 void Backend::checkForUpdates(bool automatic) {
@@ -964,9 +1137,93 @@ void Backend::checkForUpdates(bool automatic) {
     });
 }
 
+QString Backend::windowsSelfUpdateScript(const QString &installDir, const QString &exePath) {
+    QString qInstall = installDir;
+    QString qExe = exePath;
+    qInstall.replace(QLatin1Char('\''), QStringLiteral("''"));
+    qExe.replace(QLatin1Char('\''), QStringLiteral("''"));
+    return QStringLiteral(
+        "$ErrorActionPreference = 'Stop'\n"
+        "$installDir = '%1'\n"
+        "$exePath = '%2'\n"
+        "$rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/gskumar-lab/oma-qdl/releases/latest'\n"
+        "$setup = $rel.assets | Where-Object { $_.name -match 'win64-setup\\.exe$' } | Select-Object -First 1\n"
+        "if ($setup) {\n"
+        "  $out = Join-Path $env:TEMP $setup.name\n"
+        "  Write-Output ('Downloading ' + $setup.name + '...')\n"
+        "  Invoke-WebRequest -Uri $setup.browser_download_url -OutFile $out\n"
+        "  Start-Process -FilePath $out -ArgumentList '/SP- /VERYSILENT /NORESTART /CLOSEAPPLICATIONS'\n"
+        "  exit 0\n"
+        "}\n"
+        "$zipAsset = $rel.assets | Where-Object { $_.name -match 'win64\\.zip$' } | Select-Object -First 1\n"
+        "if (-not $zipAsset) { throw 'No Windows release asset found on GitHub' }\n"
+        "$tmp = Join-Path $env:TEMP ('sdm-upd-' + [guid]::NewGuid().ToString('N').Substring(0,8))\n"
+        "New-Item -ItemType Directory -Force -Path $tmp | Out-Null\n"
+        "$zip = Join-Path $tmp $zipAsset.name\n"
+        "Write-Output ('Downloading ' + $zipAsset.name + '...')\n"
+        "Invoke-WebRequest -Uri $zipAsset.browser_download_url -OutFile $zip\n"
+        "Expand-Archive -Path $zip -DestinationPath (Join-Path $tmp 'stage') -Force\n"
+        "$stageExe = Get-ChildItem -Path (Join-Path $tmp 'stage') -Recurse -Filter 'simple-download-manager.exe' | Select-Object -First 1\n"
+        "if (-not $stageExe) { throw 'Executable missing from release archive' }\n"
+        "$stageRoot = $stageExe.DirectoryName\n"
+        "$bat = Join-Path $tmp 'apply_update.cmd'\n"
+        "$batBody = \"@echo off`r`nping -n 2 127.0.0.1 >nul`r`nxcopy /E /I /Y `\"$stageRoot\\*`\" `\"$installDir\\`\" >nul`r`nstart `\"`\" `\"$exePath`\"`r`nrmdir /S /Q `\"$tmp`\"`r`n\"\n"
+        "Set-Content -Path $bat -Value $batBody -Encoding ASCII\n"
+        "Start-Process -FilePath 'cmd.exe' -ArgumentList \"/c `\"$bat`\"\" -WindowStyle Hidden\n").arg(qInstall, qExe);
+}
+
+void Backend::applyWindowsUpdate() {
+    m_updatingApp = true;
+    m_updateInstalled = false;
+    m_updateStatus = tr("Downloading Windows update from GitHub…");
+    emit updateStateChanged();
+    logMessage(QStringLiteral("Starting Windows self-update"));
+
+    delete m_updateProcess;
+    m_updateProcess = new QProcess(this);
+    m_updateProcess->setProcessChannelMode(QProcess::MergedChannels);
+    connect(m_updateProcess, &QProcess::readyReadStandardOutput, this, [this]() {
+        if (!m_updateProcess)
+            return;
+        const QString chunk = QString::fromUtf8(m_updateProcess->peek(m_updateProcess->bytesAvailable()));
+        for (const QString &line : chunk.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+            logMessage(QStringLiteral("Update: ") + line.trimmed());
+    });
+    connect(m_updateProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+            [this](int exitCode, QProcess::ExitStatus status) {
+                const QString out = QString::fromUtf8(m_updateProcess->readAllStandardOutput()).trimmed();
+                m_updatingApp = false;
+                if (status == QProcess::NormalExit && exitCode == 0) {
+                    m_updateInstalled = true;
+                    m_updateAvailable = false;
+                    const QString targetVer = m_latestVersion.isEmpty() ? appVersion() : m_latestVersion;
+                    m_updateStatus = tr("Update v%1 ready. Restarting…").arg(targetVer);
+                    emit updateStateChanged();
+                    QTimer::singleShot(400, qApp, &QCoreApplication::quit);
+                    return;
+                }
+                const QStringList lines = out.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+                const QString tail = lines.isEmpty() ? tr("Update failed") : lines.last();
+                m_updateStatus = tr("Update failed: %1").arg(tail);
+                emit updateStateChanged();
+            });
+
+    const QString psScript = windowsSelfUpdateScript(QCoreApplication::applicationDirPath(),
+                                                     QCoreApplication::applicationFilePath());
+    m_updateProcess->start(QStringLiteral("powershell.exe"),
+                           {QStringLiteral("-NoProfile"), QStringLiteral("-NonInteractive"),
+                            QStringLiteral("-ExecutionPolicy"), QStringLiteral("Bypass"),
+                            QStringLiteral("-Command"), psScript});
+}
+
 void Backend::applyAppUpdate() {
     if (m_updatingApp || m_checkingUpdate)
         return;
+
+#ifdef Q_OS_WIN
+    applyWindowsUpdate();
+    return;
+#endif
 
     QString repoDir;
 #ifdef SDM_SOURCE_DIR
@@ -1069,6 +1326,7 @@ QString Backend::extensionFolderPath() const {
     const QString candidates[] = {
         QStringLiteral("/usr/share/simple-download-manager/extension"),
         QStringLiteral("/usr/local/share/simple-download-manager/extension"),
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/extension"),
         QCoreApplication::applicationDirPath() + QStringLiteral("/extension"),
         QCoreApplication::applicationDirPath() + QStringLiteral("/../extension"),
         QCoreApplication::applicationDirPath() + QStringLiteral("/../../extension"),
@@ -1094,7 +1352,11 @@ void Backend::openExtensionFolder() {
 }
 
 QString Backend::logFilePath() const {
+#ifdef Q_OS_WIN
+    const QString dataRoot = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+#else
     const QString dataRoot = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+#endif
     return dataRoot + QStringLiteral("/qdl/app.log");
 }
 
@@ -1164,6 +1426,25 @@ void Backend::startBridgeServer() {
                 buf.append(socket->readAll());
                 socket->setProperty("sdm_buf", buf);
 
+                auto sendJson = [socket](int code, const QByteArray &statusText, const QByteArray &jsonBody) {
+                    QByteArray resp;
+                    resp += "HTTP/1.1 " + QByteArray::number(code) + " " + statusText + "\r\n";
+                    resp += "Content-Type: application/json\r\n";
+                    resp += "Access-Control-Allow-Origin: *\r\n";
+                    resp += "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n";
+                    resp += "Access-Control-Allow-Headers: Content-Type\r\n";
+                    resp += "Content-Length: " + QByteArray::number(jsonBody.size()) + "\r\n";
+                    resp += "Connection: close\r\n\r\n";
+                    resp += jsonBody;
+                    socket->write(resp);
+                    socket->disconnectFromHost();
+                };
+
+                if (buf.size() > 1024 * 1024) {
+                    sendJson(413, "Payload Too Large", "{\"ok\":false,\"error\":\"Request too large\"}");
+                    return;
+                }
+
                 const int headerEnd = buf.indexOf("\r\n\r\n");
                 if (headerEnd < 0)
                     return;
@@ -1181,26 +1462,18 @@ void Backend::startBridgeServer() {
 
                 int contentLength = 0;
                 for (const QByteArray &line : lines) {
-                    if (line.toLower().startsWith("content-length:"))
-                        contentLength = line.mid(15).trimmed().toInt();
+                    if (line.toLower().startsWith("content-length:")) {
+                        bool ok = false;
+                        contentLength = line.mid(15).trimmed().toInt(&ok);
+                        if (!ok || contentLength < 0 || contentLength > 1024 * 1024) {
+                            sendJson(400, "Bad Request", "{\"ok\":false,\"error\":\"Invalid Content-Length\"}");
+                            return;
+                        }
+                    }
                 }
                 const QByteArray body = buf.mid(headerEnd + 4);
                 if (body.size() < contentLength)
                     return;
-
-                auto sendJson = [socket](int code, const QByteArray &statusText, const QByteArray &jsonBody) {
-                    QByteArray resp;
-                    resp += "HTTP/1.1 " + QByteArray::number(code) + " " + statusText + "\r\n";
-                    resp += "Content-Type: application/json\r\n";
-                    resp += "Access-Control-Allow-Origin: *\r\n";
-                    resp += "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n";
-                    resp += "Access-Control-Allow-Headers: Content-Type\r\n";
-                    resp += "Content-Length: " + QByteArray::number(jsonBody.size()) + "\r\n";
-                    resp += "Connection: close\r\n\r\n";
-                    resp += jsonBody;
-                    socket->write(resp);
-                    socket->disconnectFromHost();
-                };
 
                 if (method == "OPTIONS") {
                     sendJson(204, "No Content", {});
@@ -1215,7 +1488,12 @@ void Backend::startBridgeServer() {
                     return;
                 }
                 if (method == "POST" && path == "/add") {
-                    const QJsonDocument doc = QJsonDocument::fromJson(body.left(contentLength));
+                    QJsonParseError jsonErr;
+                    const QJsonDocument doc = QJsonDocument::fromJson(body.left(contentLength), &jsonErr);
+                    if (jsonErr.error != QJsonParseError::NoError || !doc.isObject()) {
+                        sendJson(400, "Bad Request", "{\"ok\":false,\"error\":\"Invalid JSON\"}");
+                        return;
+                    }
                     const QJsonObject obj = doc.object();
                     const QString mode = obj.value(QStringLiteral("mode")).toString(QStringLiteral("standard"));
                     QStringList targets;
@@ -1266,16 +1544,25 @@ void Backend::scanDependencies() {
         {"aria2c", "aria2c", QT_TR_NOOP("Core downloader (HTTP, magnet, torrent)"), true, {"aria2c", nullptr, nullptr}},
         {"yt-dlp", "yt-dlp", QT_TR_NOOP("Media downloader"), true, {"yt-dlp", nullptr, nullptr}},
         {"ffmpeg", "ffmpeg", QT_TR_NOOP("Audio/video stream merging"), true, {"ffmpeg", nullptr, nullptr}},
+#ifndef Q_OS_WIN
         {"jq", "jq", QT_TR_NOOP("JSON processor for downloader script"), true, {"jq", nullptr, nullptr}},
         {"curl", "curl", QT_TR_NOOP("HTTP client for aria2 RPC"), true, {"curl", nullptr, nullptr}},
         {"fzf", "fzf", QT_TR_NOOP("Interactive TUI menus"), false, {"fzf", nullptr, nullptr}},
         {"notify-send", "notify-send", QT_TR_NOOP("Desktop notifications"), false, {"notify-send", nullptr, nullptr}},
+#endif
         {"js-runtime", "Node.js / Deno", QT_TR_NOOP("JavaScript runtime for yt-dlp"), false, {"node", "nodejs", "deno"}},
     };
 
     QVariantList nextList;
     int missingRequired = 0;
     int missingOptional = 0;
+#ifdef Q_OS_WIN
+    const QStringList localSearchDirs = {
+        managedBinDir(),
+        QCoreApplication::applicationDirPath(),
+        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("bin")),
+    };
+#endif
 
     for (const auto &spec : specs) {
         QString resolvedPath;
@@ -1283,7 +1570,15 @@ void Backend::scanDependencies() {
         for (const char *candidate : spec.candidates) {
             if (!candidate)
                 break;
-            const QString found = QStandardPaths::findExecutable(QString::fromLatin1(candidate));
+            QString found;
+#ifdef Q_OS_WIN
+            const QString exe = QString::fromLatin1(candidate) + QStringLiteral(".exe");
+            found = QStandardPaths::findExecutable(exe, localSearchDirs);
+            if (found.isEmpty())
+                found = QStandardPaths::findExecutable(exe);
+#endif
+            if (found.isEmpty())
+                found = QStandardPaths::findExecutable(QString::fromLatin1(candidate));
             if (!found.isEmpty()) {
                 resolvedPath = found;
                 resolvedCommand = QString::fromLatin1(candidate);
@@ -1408,10 +1703,14 @@ void Backend::checkDependencyVersions() {
 }
 
 QString Backend::dependencyInstallCommand() const {
+#ifdef Q_OS_WIN
+    return QStringLiteral("simple-download-manager deps install");
+#else
     const QString program = scriptPath();
     if (program.isEmpty())
         return QStringLiteral("simple-download-manager deps install");
     return QStringLiteral("bash \"%1\" --install-deps").arg(program);
+#endif
 }
 
 QJsonObject Backend::dependencyReport() const {
@@ -1500,16 +1799,103 @@ void Backend::runPrivilegedScript(const QStringList &scriptArgs, const QString &
     }
 }
 
+void Backend::runWindowsDepsInstaller(bool ytdlpOnly, const QString &runningMessage,
+                                     const QString &successMessage, const QString &failureMessage) {
+    if (m_depsInstallProcess)
+        return;
+
+    scanDependencies();
+    bool needAria2 = false;
+    bool needYtdlp = ytdlpOnly;
+    bool needFfmpeg = false;
+    if (!ytdlpOnly) {
+        for (const QVariant &item : m_dependencies) {
+            const QVariantMap m = item.toMap();
+            const QString id = m.value(QStringLiteral("id")).toString();
+            const bool installed = m.value(QStringLiteral("installed")).toBool();
+            const bool outdated = m.value(QStringLiteral("outdated")).toBool();
+            if (id == QLatin1String("aria2c") && !installed) needAria2 = true;
+            if (id == QLatin1String("yt-dlp") && (!installed || outdated)) needYtdlp = true;
+            if (id == QLatin1String("ffmpeg") && !installed) needFfmpeg = true;
+        }
+    }
+    if (!needAria2 && !needYtdlp && !needFfmpeg) {
+        setStatus(tr("All dependencies are installed"));
+        return;
+    }
+
+    auto *process = new QProcess(this);
+    m_depsInstallProcess = process;
+    process->setProcessChannelMode(QProcess::MergedChannels);
+    setInstallingDependencies(true);
+    setStatus(runningMessage);
+
+    connect(process, &QProcess::readyReadStandardOutput, this, [this, process]() {
+        const QString chunk = QString::fromUtf8(process->peek(process->bytesAvailable()));
+        for (const QString &line : chunk.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+            logMessage(QStringLiteral("Deps: ") + line.trimmed());
+    });
+    connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+            [this, process, successMessage, failureMessage](int exitCode, QProcess::ExitStatus exitStatus) {
+                if (m_depsInstallProcess == process)
+                    m_depsInstallProcess = nullptr;
+                const QString out = QString::fromUtf8(process->readAllStandardOutput()).trimmed();
+                process->deleteLater();
+                setInstallingDependencies(false);
+                scanDependencies();
+
+                if (exitStatus == QProcess::NormalExit && exitCode == 0) {
+                    setStatus(successMessage.isEmpty()
+                                  ? (m_missingRequiredCount == 0
+                                         ? tr("All required dependencies installed")
+                                         : tr("Dependencies updated"))
+                                  : successMessage);
+                    if (qobject_cast<QGuiApplication *>(QCoreApplication::instance()))
+                        checkDependencyVersions();
+                    refresh();
+                } else {
+                    const QString lastLine = out.section(QLatin1Char('\n'), -1).trimmed();
+                    setStatus(lastLine.isEmpty() ? failureMessage : lastLine);
+                }
+            });
+
+    const QString psScript = windowsDepsInstallerScript(managedBinDir(), needAria2, needYtdlp, needFfmpeg);
+    process->start(QStringLiteral("powershell.exe"),
+                   {QStringLiteral("-NoProfile"), QStringLiteral("-NonInteractive"),
+                    QStringLiteral("-ExecutionPolicy"), QStringLiteral("Bypass"),
+                    QStringLiteral("-Command"), psScript});
+    if (!process->waitForStarted(3000)) {
+        m_depsInstallProcess = nullptr;
+        process->deleteLater();
+        setInstallingDependencies(false);
+        setStatus(tr("Could not start PowerShell installer"));
+    }
+}
+
 void Backend::installMissingDependencies() {
+#ifdef Q_OS_WIN
+    runWindowsDepsInstaller(false,
+                              tr("Downloading dependencies to %1…").arg(managedBinDir()),
+                              {},
+                              tr("Dependency installation failed"));
+#else
     runPrivilegedScript({"--install-deps", "--yes"},
                         tr("Installing missing dependencies…"),
                         {},
                         tr("Dependency installation failed"));
+#endif
 }
 
 void Backend::updateYtDlp() {
+#ifdef Q_OS_WIN
+    runWindowsDepsInstaller(true,
+                              tr("Updating yt-dlp from GitHub…"),
+                              tr("yt-dlp updated to latest release"),
+                              tr("yt-dlp update failed"));
+#else
     runPrivilegedScript({"--update-ytdlp"},
                         tr("Updating yt-dlp from GitHub…"),
                         tr("yt-dlp updated to latest release"),
                         tr("yt-dlp update failed"));
+#endif
 }

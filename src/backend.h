@@ -8,6 +8,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+class DownloaderEngine;
 class PortalPicker;
 class QNetworkAccessManager;
 class QProcess;
@@ -87,6 +88,14 @@ public:
     bool updateInstalled() const { return m_updateInstalled; }
     QString updateStatus() const { return m_updateStatus; }
 
+    static QString managedBinDir();
+    static QString singleInstanceServerName();
+    static void registerWindowsUriScheme(const QString &exePath);
+    static QString windowsDepsInstallerScript(const QString &binDir, bool installAria2,
+                                              bool installYtdlp, bool installFfmpeg);
+    static QString windowsSelfUpdateScript(const QString &installDir, const QString &exePath);
+    static QString logValue(const QString &text);
+
     // Full JSON envelope, used by the command-line interface.
     QJsonObject command(const QStringList &args, QString *error = nullptr, int timeoutMs = 15000);
 
@@ -161,6 +170,7 @@ signals:
 
 private:
     QJsonValue data(const QStringList &args, QString *error, int timeoutMs = 15000);
+    bool useNativeEngine() const;
     void requestRefresh(bool quiet, bool afterAction);
     void refreshAfterAction();
     void startRefresh();
@@ -176,19 +186,21 @@ private:
     QProcessEnvironment scriptEnvironment() const;
     void runPrivilegedScript(const QStringList &scriptArgs, const QString &runningMessage,
                              const QString &successMessage, const QString &failureMessage);
+    void runWindowsDepsInstaller(bool ytdlpOnly, const QString &runningMessage,
+                                 const QString &successMessage, const QString &failureMessage);
     void scanDependencies();
     void logMessage(const QString &message);
     void startBridgeServer();
     void checkDependencyVersions();
     void launch(const QString &target);
     QString resolveCompletedPath(const QVariantMap &item) const;
-    static QString logValue(const QString &text);
 
 private slots:
     void updateYtDlpVersionInfo(const QString &installedVersion, const QString &latestVersion);
 
 private:
 
+    void applyWindowsUpdate();
     QVariantList m_active;
     QVariantList m_queue;
     QVariantList m_history;
@@ -220,6 +232,7 @@ private:
     QString m_proxyUrl;
     qint64 m_lastUpdateCheck = 0;
     bool m_finishInBackground = false;
+    DownloaderEngine *m_engine = nullptr;
     PortalPicker *m_portalPicker = nullptr;
     QString m_latestVersion;
     bool m_updateAvailable = false;

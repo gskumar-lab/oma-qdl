@@ -9,6 +9,8 @@
 #include <QQuickStyle>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
@@ -17,6 +19,7 @@
 
 #include <QJsonDocument>
 #include "backend.h"
+#include "engine.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -1937,6 +1940,259 @@ esac
         QCOMPARE(mediaUrl->property("text").toString(), QString("https://example.org/watch?v=ext123"));
 
         qunsetenv("SDM_SCRIPT");
+    }
+
+    void nativeEngineSnapshotLogsAndParsers()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString qdlDir = dir.path() + "/qdl";
+        QDir().mkpath(qdlDir + "/yt-dlp/job_test1");
+        QVERIFY(write(qdlDir + "/yt-dlp/job_test1/url.txt", "https://example.org/watch?v=123\n"));
+        QVERIFY(write(qdlDir + "/history.log", "2026-12-31 21:00 | https://example.org/a.iso\n"));
+        QVERIFY(write(qdlDir + "/completed.log", "2026-12-31 21:05 | done.mkv\n"));
+        QVERIFY(write(qdlDir + "/completed_paths.log",
+                      ("2026-12-31 21:05 | done.mkv\t" + dir.path() + "/done.mkv\n").toUtf8()));
+        QVERIFY(write(qdlDir + "/canceled.txt", "https://example.org/canceled.zip\n"));
+
+        DownloaderEngine engine;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert("QDL_DIR", qdlDir);
+        env.insert("QDL_DOWNLOAD_DIR", dir.path());
+        env.insert("QDL_RPC_PORT", "16899"); // unused port so aria2 probe returns fast
+        engine.setEnvironment(env);
+
+        QString err;
+        QVERIFY(!engine.execute({"--json", "setlimit", "invalid"}, &err).isObject());
+        QVERIFY(!err.isEmpty());
+        err.clear();
+        QVERIFY(engine.execute({"--json", "setlimit", "2M"}, &err).isObject());
+        QVERIFY(err.isEmpty());
+
+        const QJsonObject snap = engine.execute({"--json", "snapshot"}, &err).toObject();
+        QVERIFY(err.isEmpty());
+        QCOMPARE(snap.value("limit").toString(), QString("2M"));
+        QCOMPARE(snap.value("history").toArray().size(), 1);
+        QCOMPARE(snap.value("completed").toArray().size(), 1);
+        QCOMPARE(snap.value("completed").toArray().first().toObject().value("path").toString(),
+                 dir.path() + "/done.mkv");
+        QCOMPARE(snap.value("queue").toArray().size(), 2);
+
+        QVERIFY(engine.execute({"--json", "history_clear", "2026-12-31 21:00 | https://example.org/a.iso"}, &err).isObject());
+        QCOMPARE(engine.execute({"--json", "history"}).toArray().size(), 0);
+        QVERIFY(engine.execute({"--json", "completed_clear", "2026-12-31 21:05 | done.mkv"}, &err).isObject());
+        QCOMPARE(engine.execute({"--json", "completed"}).toArray().size(), 0);
+        QVERIFY(engine.execute({"--json", "clear", "canceled", "https://example.org/canceled.zip"}, &err).isObject());
+        QVERIFY(engine.execute({"--json", "clear", "ytjob", qdlDir + "/yt-dlp/job_test1"}, &err).isObject());
+        QCOMPARE(engine.execute({"--json", "queue"}).toArray().size(), 0);
+
+        const QByteArray fmtJson = R"({
+            "_type": "playlist",
+            "entries": [{
+                "format_id": "137",
+                "formats": [
+                    {"format_id": "sb0", "format_note": "storyboard", "ext": "mhtml"},
+                    {"format_id": "137", "format_note": "1080p", "width": 1920, "height": 1080, "fps": 30, "ext": "mp4", "vcodec": "avc1", "acodec": "none", "filesize": 10485760},
+                    {"format_id": "140", "format_note": "medium", "ext": "m4a", "vcodec": "none", "acodec": "mp4a", "abr": 128, "filesize_approx": 2097152}
+                ]
+            }]
+        })";
+        const QVariantList fmts = DownloaderEngine::parseFormatsJson(fmtJson);
+        QCOMPARE(fmts.size(), 2);
+        QCOMPARE(fmts.at(0).toMap().value("id").toString(), QString("137"));
+        QCOMPARE(fmts.at(0).toMap().value("kind").toString(), QString("video"));
+        QCOMPARE(fmts.at(0).toMap().value("is_default").toBool(), true);
+        QCOMPARE(fmts.at(1).toMap().value("kind").toString(), QString("audio"));
+
+        double prog = 0; qint64 spd = 0; qint64 eta = 0; qint64 tot = 0; QString dest;
+        QVERIFY(DownloaderEngine::parseYtDlpProgressLine(
+            "[download]  42.5% of   100.00MiB at    2.00MiB/s ETA 00:25",
+            &prog, &spd, &eta, &tot, &dest));
+        QCOMPARE(qRound(prog * 10), 425);
+        QCOMPARE(spd, qint64(2048));
+        QCOMPARE(eta, qint64(25));
+        QVERIFY(DownloaderEngine::parseYtDlpProgressLine(
+            "[Merger] Merging formats into \"/tmp/Video.mkv\"",
+            &prog, &spd, &eta, &tot, &dest));
+        QCOMPARE(dest, QString("/tmp/Video.mkv"));
+
+        // Windows managed tool dir and PowerShell dependency installer generation
+        QVERIFY(!Backend::managedBinDir().isEmpty());
+        const QString psAll = Backend::windowsDepsInstallerScript("C:/Users/O'Neil/AppData/Local/bin", true, true, true);
+        QVERIFY(psAll.contains("C:/Users/O''Neil/AppData/Local/bin"));
+        QVERIFY(psAll.contains("yt-dlp.exe"));
+        QVERIFY(psAll.contains("aria2c.exe"));
+        QVERIFY(psAll.contains("ffmpeg.exe"));
+        const QString psYtOnly = Backend::windowsDepsInstallerScript("C:/bin", false, true, false);
+        QVERIFY(psYtOnly.contains("yt-dlp.exe"));
+        QVERIFY(!psYtOnly.contains("aria2c.exe"));
+        QVERIFY(!psYtOnly.contains("ffmpeg.exe"));
+        QVERIFY(Backend::singleInstanceServerName().startsWith("simple-download-manager-"));
+        QCOMPARE(Backend::logValue("2026-12-31 22:00 | movie.mkv"), QString("movie.mkv"));
+        const QString psUpd = Backend::windowsSelfUpdateScript(
+            "C:/Program Files/Simple Download Manager",
+            "C:/Program Files/Simple Download Manager/simple-download-manager.exe");
+        QVERIFY(psUpd.contains("gskumar-lab/oma-qdl/releases/latest"));
+        QVERIFY(psUpd.contains("win64-setup"));
+        QVERIFY(psUpd.contains("win64\\.zip"));
+    }
+
+    void nativeEngineDownloadManagerEdgeCases()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString qdlDir = dir.path() + "/qdl";
+        const QString dlDir = dir.path() + "/Downloads";
+        QDir().mkpath(dlDir);
+        // Pre-existing file to exercise collision-safe renaming (file (1).ext / archive (1).tar.gz)
+        QVERIFY(write(dlDir + "/ubuntu.iso", "existing"));
+        QVERIFY(write(dlDir + "/archive.tar.gz", "existing"));
+        QCOMPARE(DownloaderEngine::uniqueDestinationPath(dlDir, "ubuntu.iso"), dlDir + "/ubuntu (1).iso");
+        QCOMPARE(DownloaderEngine::uniqueDestinationPath(dlDir, "archive.tar.gz"), dlDir + "/archive (1).tar.gz");
+
+        // Progress parser edge cases: already downloaded & trailing speed after "in 00:02"
+        double prog = 0; qint64 spd = 0; qint64 eta = 0; qint64 tot = 0; QString dest;
+        QVERIFY(DownloaderEngine::parseYtDlpProgressLine(
+            "[download] /tmp/clip.mp4 has already been downloaded",
+            &prog, &spd, &eta, &tot, &dest));
+        QCOMPARE(qRound(prog), 100);
+        QCOMPARE(dest, QString("/tmp/clip.mp4"));
+
+        prog = 0; spd = 0;
+        QVERIFY(DownloaderEngine::parseYtDlpProgressLine(
+            "[download] 100% of   50.00MiB in 00:02 at   25.00MiB/s",
+            &prog, &spd, &eta, &tot, &dest));
+        QCOMPARE(qRound(prog), 100);
+        QCOMPARE(spd, qint64(25600));
+
+        // Create a completed file inside qdl temp dir + valid .torrent file
+        const QString tempJobDir = qdlDir + "/temp/done1";
+        QDir().mkpath(tempJobDir);
+        QVERIFY(write(tempJobDir + "/ubuntu.iso", "new-download-payload"));
+        const QString torrentFile = dir.path() + "/sample.torrent";
+        QVERIFY(write(torrentFile, "d8:announce17:http://a.test/anne"));
+
+        // Mock aria2 JSON-RPC HTTP server
+        QTcpServer rpcServer;
+        QVERIFY(rpcServer.listen(QHostAddress::LocalHost, 0));
+        QStringList rpcMethods;
+        bool removedComplete = false;
+        QString lastGlobalLimit;
+
+        QObject::connect(&rpcServer, &QTcpServer::newConnection, &rpcServer, [&]() {
+            while (QTcpSocket *sock = rpcServer.nextPendingConnection()) {
+                QObject::connect(sock, &QTcpSocket::readyRead, sock, [&, sock]() {
+                    const QByteArray raw = sock->readAll();
+                    const int idx = raw.indexOf("\r\n\r\n");
+                    if (idx < 0) return;
+                    const QJsonObject req = QJsonDocument::fromJson(raw.mid(idx + 4)).object();
+                    const QString method = req.value("method").toString();
+                    rpcMethods.append(method);
+
+                    QJsonValue result;
+                    if (method == "aria2.getVersion") {
+                        result = QJsonObject{{"version", "1.37.0"}};
+                    } else if (method == "aria2.addUri" || method == "aria2.addTorrent") {
+                        result = QString("GID_NEW");
+                    } else if (method == "aria2.tellActive") {
+                        result = QJsonArray{QJsonObject{
+                            {"gid", "GID_ACT"}, {"status", "active"},
+                            {"totalLength", "1000"}, {"completedLength", "250"},
+                            {"downloadSpeed", "2048"},
+                            {"files", QJsonArray{QJsonObject{{"path", dlDir + "/running.bin"}}}}
+                        }};
+                    } else if (method == "aria2.tellWaiting") {
+                        result = QJsonArray{};
+                    } else if (method == "aria2.tellStopped") {
+                        result = removedComplete ? QJsonArray{} : QJsonArray{QJsonObject{
+                            {"gid", "GID_DONE"}, {"status", "complete"}, {"errorCode", "0"},
+                            {"dir", tempJobDir},
+                            {"files", QJsonArray{QJsonObject{{"path", tempJobDir + "/ubuntu.iso"}}}}
+                        }};
+                    } else if (method == "aria2.removeDownloadResult") {
+                        removedComplete = true;
+                        result = QString("OK");
+                    } else if (method == "aria2.changeGlobalOption") {
+                        lastGlobalLimit = req.value("params").toArray().at(1).toObject()
+                                              .value("max-overall-download-limit").toString();
+                        result = QString("OK");
+                    } else if (method == "aria2.tellStatus") {
+                        result = QJsonObject{{"files", QJsonArray{QJsonObject{
+                            {"uris", QJsonArray{QJsonObject{{"uri", "https://example.org/dup.zip"}}}}
+                        }}}};
+                    } else {
+                        result = QString("OK");
+                    }
+
+                    const QByteArray json = QJsonDocument(QJsonObject{
+                        {"jsonrpc", "2.0"}, {"id", "qdl"}, {"result", result}
+                    }).toJson(QJsonDocument::Compact);
+                    sock->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                                + QByteArray::number(json.size()) + "\r\nConnection: close\r\n\r\n" + json);
+                    sock->disconnectFromHost();
+                });
+                QObject::connect(sock, &QTcpSocket::disconnected, sock, &QObject::deleteLater);
+            }
+        });
+
+        DownloaderEngine engine;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert("QDL_DIR", qdlDir);
+        env.insert("QDL_DOWNLOAD_DIR", dlDir);
+        env.insert("QDL_RPC_PORT", QString::number(rpcServer.serverPort()));
+        engine.setEnvironment(env);
+
+        QString err;
+        // Batch URLs + file:// .torrent URI in a single add call
+        const QString batch = "https://example.org/one.bin\n" + QUrl::fromLocalFile(torrentFile).toString();
+        QVERIFY(engine.execute({"--json", "add", batch}, &err).isObject());
+        QVERIFY(err.isEmpty());
+        QVERIFY(rpcMethods.contains("aria2.addUri"));
+        QVERIFY(rpcMethods.contains("aria2.addTorrent"));
+        QCOMPARE(engine.execute({"--json", "history"}).toArray().size(), 2);
+
+        // Live speed limit propagates to aria2.changeGlobalOption
+        QVERIFY(engine.execute({"--json", "setlimit", "3M"}, &err).isObject());
+        QCOMPARE(lastGlobalLimit, QString("3M"));
+
+        // Snapshot harvests completed aria2 item, renames safely around existing file, removes temp dir
+        const QJsonObject snap = engine.execute({"--json", "snapshot"}, &err).toObject();
+        QVERIFY(err.isEmpty());
+        QVERIFY(removedComplete);
+        QVERIFY(QFileInfo::exists(dlDir + "/ubuntu (1).iso"));
+        QVERIFY(!QFileInfo::exists(tempJobDir));
+        const QJsonArray completed = snap.value("completed").toArray();
+        QCOMPARE(completed.size(), 1);
+        QCOMPARE(completed.first().toObject().value("path").toString(), dlDir + "/ubuntu (1).iso");
+        QCOMPARE(snap.value("active").toArray().size(), 1);
+
+        // Canceling the same GID twice deduplicates canceled.txt
+        QVERIFY(engine.execute({"--json", "cancel", "GID_DUP"}, &err).isObject());
+        QVERIFY(engine.execute({"--json", "cancel", "GID_DUP"}, &err).isObject());
+        QCOMPARE(engine.execute({"--json", "queue"}).toArray().size(), 1);
+
+        // Verify Bridge HTTP server guards against invalid JSON / negative Content-Length
+        Backend bridgeBackend;
+        auto *bridgeObj = bridgeBackend.findChild<QTcpServer *>();
+        QVERIFY(bridgeObj && bridgeObj->serverPort() > 0);
+        {
+            QTcpSocket client;
+            client.connectToHost(QHostAddress::LocalHost, bridgeObj->serverPort());
+            QTRY_VERIFY_WITH_TIMEOUT(client.state() == QAbstractSocket::ConnectedState, 1000);
+            client.write("POST /add HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 4\r\n\r\n{bad");
+            client.flush();
+            QTRY_VERIFY_WITH_TIMEOUT(client.bytesAvailable() > 0, 1000);
+            QVERIFY(client.readAll().startsWith("HTTP/1.1 400"));
+        }
+        {
+            QTcpSocket client;
+            client.connectToHost(QHostAddress::LocalHost, bridgeObj->serverPort());
+            QTRY_VERIFY_WITH_TIMEOUT(client.state() == QAbstractSocket::ConnectedState, 1000);
+            client.write("POST /add HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: -5\r\n\r\n");
+            client.flush();
+            QTRY_VERIFY_WITH_TIMEOUT(client.bytesAvailable() > 0, 1000);
+            QVERIFY(client.readAll().startsWith("HTTP/1.1 400"));
+        }
     }
 
 private:

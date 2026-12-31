@@ -1,17 +1,20 @@
 #include "portalpicker.h"
 
+#ifdef QT_DBUS_LIB
 #include <QDBusConnection>
 #include <QDBusInterface>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#endif
 #include <QDir>
 #include <QFileInfo>
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QUrl>
 
+#ifdef QT_DBUS_LIB
 namespace {
 
 QString portalToken() {
@@ -30,6 +33,7 @@ QByteArray portalPathBytes(const QString &path) {
 }
 
 } // namespace
+#endif
 
 PortalPicker::PortalPicker(QObject *parent) : QObject(parent) {}
 
@@ -38,6 +42,7 @@ PortalPicker::~PortalPicker() {
 }
 
 void PortalPicker::closePendingRequest() {
+#ifdef QT_DBUS_LIB
     if (m_pendingPath.isEmpty())
         return;
     QDBusMessage msg = QDBusMessage::createMethodCall(
@@ -54,6 +59,7 @@ void PortalPicker::closePendingRequest() {
         this,
         SLOT(handleResponse(uint,QVariantMap)));
     m_pendingPath.clear();
+#endif
 }
 
 bool PortalPicker::chooseFolder(const QString &title, const QString &currentPath, const QString &target) {
@@ -66,6 +72,7 @@ bool PortalPicker::chooseTorrentFile(const QString &title, const QString &curren
 
 bool PortalPicker::openPortal(const QString &title, const QString &currentPath, bool directory,
                               const QString &target, bool isFolderMode) {
+#ifdef QT_DBUS_LIB
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected())
         return false;
@@ -140,6 +147,14 @@ bool PortalPicker::openPortal(const QString &title, const QString &currentPath, 
     });
 
     return true;
+#else
+    Q_UNUSED(title)
+    Q_UNUSED(currentPath)
+    Q_UNUSED(directory)
+    Q_UNUSED(target)
+    Q_UNUSED(isFolderMode)
+    return false;
+#endif
 }
 
 void PortalPicker::handleResponse(uint response, const QVariantMap &results) {

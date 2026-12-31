@@ -59,6 +59,59 @@ jobs:
           name: simple-download-manager-deb
           path: build/simple-download-manager_*.deb
 
+  windows-build-and-test:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Qt 6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.1"
+          host: "windows"
+          target: "desktop"
+          arch: "win64_msvc2022_64"
+
+      - name: Build application and tests
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build\win-release, build\win-tests | Out-Null
+          Push-Location build\win-release
+          qmake ..\..\simple-download-manager.pro CONFIG+=release
+          nmake
+          Pop-Location
+          Push-Location build\win-tests
+          qmake ..\..\tests\simple-download-manager_tests.pro CONFIG+=release
+          nmake
+          Pop-Location
+
+      - name: Run Windows tests
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = "offscreen"
+          windeployqt --qmldir src build\win-tests\release\simple-download-manager_tests.exe
+          Push-Location build\win-tests
+          .\release\simple-download-manager_tests.exe
+          Pop-Location
+
+      - name: Package portable ZIP and Inno Setup installer
+        shell: pwsh
+        run: |
+          .\windows\package.ps1 -SkipBuild
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: simple-download-manager-windows
+          path: |
+            build/simple-download-manager-*-win64.zip
+            build/simple-download-manager-*-win64-setup.exe
+
   verify-deb-runtime:
     needs: build-and-test
     runs-on: ubuntu-24.04
