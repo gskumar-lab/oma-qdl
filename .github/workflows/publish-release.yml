@@ -1,0 +1,59 @@
+name: Publish Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to publish (e.g. v1.5.3)
+        required: true
+        type: string
+      run_id:
+        description: Completed CI workflow run ID whose artifacts to attach
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish-release:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Download CI build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p release-raw release-out
+          gh run download "${{ inputs.run_id }}" -D release-raw
+          find release-raw -type f \( -name '*.deb' -o -name '*.zip' -o -name '*.exe' \) -exec cp {} release-out/ \;
+
+      - name: Package browser extension and checksums
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ "${{ inputs.tag }}" != "" ]; then
+            VERSION="${{ inputs.tag }}"
+            VERSION="${VERSION#v}"
+          fi
+          (cd extension && zip -r "../release-out/simple-download-manager-extension-${VERSION}.zip" .)
+          (cd release-out && sha256sum * > SHA256SUMS.txt)
+          ls -lh release-out
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-out/* --clobber
+          else
+            gh release create "$TAG" release-out/* \
+              --title "Simple Download Manager ${TAG}" \
+              --generate-notes
+          fi
