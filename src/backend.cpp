@@ -1060,7 +1060,7 @@ void Backend::pauseAllAndQuit() {
 
 QString Backend::appVersion() const {
     const QString v = QCoreApplication::applicationVersion().trimmed();
-    return v.isEmpty() ? QStringLiteral("1.5.2") : v;
+    return v.isEmpty() ? QStringLiteral("1.5.3") : v;
 }
 
 void Backend::checkForUpdates(bool automatic) {

@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "1.5.2"
+  #define AppVersion "1.5.3"
 #endif
 #ifndef StageDir
   #define StageDir "..\build\win-stage\simple-download-manager"

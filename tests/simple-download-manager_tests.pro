@@ -1,5 +1,6 @@
 QT += core gui network quick quickcontrols2 testlib
 unix:!macx: QT += dbus
+win32: CONFIG += console
 CONFIG += c++17 testcase
 DEFINES += SDM_SOURCE_DIR=\\\"$$PWD/..\\\"
 TARGET = simple-download-manager_tests

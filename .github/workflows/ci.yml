@@ -95,7 +95,16 @@ jobs:
           $env:QT_QPA_PLATFORM = "offscreen"
           windeployqt --qmldir src build\win-tests\release\simple-download-manager_tests.exe
           Push-Location build\win-tests
-          .\release\simple-download-manager_tests.exe
+          .\release\simple-download-manager_tests.exe `
+            nativeEngineSnapshotLogsAndParsers `
+            nativeEngineDownloadManagerEdgeCases `
+            themeFallsBack `
+            themeReadsAccent `
+            themeToggleUsesDefaultAndPersists `
+            themeTextSizePersistsAndClamps `
+            translatorFallsBackToEnglish `
+            translatorFollowsTheLanguageFile `
+            translatorPicksPluralForms
           Pop-Location
 
       - name: Package portable ZIP and Inno Setup installer
