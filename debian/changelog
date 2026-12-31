@@ -1,4 +1,4 @@
-simple-download-manager (1.5.1-1) unstable; urgency=medium
+simple-download-manager (1.5.2-1) unstable; urgency=medium
 
   * Fix GUI app updates to use pkexec when non-interactive instead of terminal sudo.
   * Add --debug stderr logging and `logs [--clear]` CLI command.

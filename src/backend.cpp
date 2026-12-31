@@ -74,17 +74,8 @@ Backend::~Backend() {
     }
 }
 
-namespace {
-
-QString envOverride(const char *primary, const char *legacy) {
-    const QString value = qEnvironmentVariable(primary);
-    return value.isEmpty() ? qEnvironmentVariable(legacy) : value;
-}
-
-} // namespace
-
 QString Backend::scriptPath() const {
-    const QString fromEnvironment = envOverride("SDM_SCRIPT", "OMA_QDL_SCRIPT");
+    const QString fromEnvironment = qEnvironmentVariable("SDM_SCRIPT");
     if (!fromEnvironment.isEmpty() && QFile::exists(fromEnvironment))
         return fromEnvironment;
 
@@ -92,8 +83,6 @@ QString Backend::scriptPath() const {
     const QString candidates[] = {
         "/usr/share/simple-download-manager/integrated-downloader.sh",
         "/usr/local/share/simple-download-manager/integrated-downloader.sh",
-        "/usr/share/oma-qdl/integrated-downloader.sh",
-        "/usr/local/share/oma-qdl/integrated-downloader.sh",
         QCoreApplication::applicationDirPath() + "/../data/integrated-downloader.sh",
         QCoreApplication::applicationDirPath() + "/../../data/integrated-downloader.sh"
     };
@@ -105,10 +94,10 @@ QString Backend::scriptPath() const {
 
 bool Backend::useNativeEngine() const {
 #ifdef Q_OS_WIN
-    return envOverride("SDM_SCRIPT", "OMA_QDL_SCRIPT").isEmpty();
+    return qEnvironmentVariable("SDM_SCRIPT").isEmpty();
 #else
     return qEnvironmentVariable("SDM_NATIVE_ENGINE") == QStringLiteral("1")
-           && envOverride("SDM_SCRIPT", "OMA_QDL_SCRIPT").isEmpty();
+           && qEnvironmentVariable("SDM_SCRIPT").isEmpty();
 #endif
 }
 
@@ -263,8 +252,6 @@ void Backend::startRefresh() {
     connect(process, &QProcess::errorOccurred, this, [this, finish] {
         if (!finish())
             return;
-        if (!m_discardCurrentRefresh)
-            refreshLegacy();
         m_discardCurrentRefresh = false;
         if (m_refreshPending) {
             m_refreshPending = false;
@@ -284,15 +271,10 @@ void Backend::startRefresh() {
         QJsonParseError parseError;
         const QJsonDocument document = QJsonDocument::fromJson(output, &parseError);
         const QJsonObject envelope = document.object();
-        if (m_discardCurrentRefresh) {
-            // An action already changed the state this snapshot describes.
-        } else if (code == 0 && status == QProcess::NormalExit &&
-                   parseError.error == QJsonParseError::NoError && document.isObject() &&
-                   envelope.value("ok").toBool(false) && envelope.value("data").isObject()) {
+        if (!m_discardCurrentRefresh && code == 0 && status == QProcess::NormalExit &&
+            parseError.error == QJsonParseError::NoError && document.isObject() &&
+            envelope.value("ok").toBool(false) && envelope.value("data").isObject()) {
             applySnapshot(envelope.value("data").toObject());
-        } else {
-            // Older script versions do not have the snapshot command.
-            refreshLegacy();
         }
         m_discardCurrentRefresh = false;
 
@@ -347,61 +329,6 @@ void Backend::applySnapshot(const QJsonObject &data) {
         m_finishInBackground = false;
         emit finishInBackgroundChanged();
         emit backgroundWorkFinished();
-    }
-}
-
-void Backend::refreshLegacy() {
-    QString error;
-    const QJsonValue activeValue = data({"--json", "active"}, &error);
-    if (error.isEmpty()) {
-        m_active = activeValue.toArray().toVariantList();
-        emit activeChanged();
-    }
-
-    error.clear();
-    const QJsonValue queueValue = data({"--json", "queue"}, &error);
-    if (error.isEmpty()) {
-        m_queue = queueValue.toArray().toVariantList();
-        emit queueChanged();
-    }
-
-    error.clear();
-    const QJsonValue limitValue = data({"--json", "limit"}, &error);
-    if (error.isEmpty()) {
-        const QString limit = limitValue.toObject().value("limit").toString("0");
-        if (limit != m_speedLimit) {
-            m_speedLimit = limit;
-            emit speedLimitChanged();
-        }
-    }
-
-    error.clear();
-    const QJsonValue historyValue = data({"--json", "history"}, &error);
-    if (error.isEmpty()) {
-        m_history = historyValue.toArray().toVariantList();
-        emit historyChanged();
-    }
-
-    error.clear();
-    const QJsonValue completedValue = data({"--json", "completed"}, &error);
-    if (error.isEmpty()) {
-        const QVariantList previous = m_completed;
-        const QVariantList next = completedValue.toArray().toVariantList();
-        if (m_haveCompletedSnapshot) {
-            QSet<QString> seen;
-            for (const auto &entry : previous)
-                seen.insert(entry.toMap().value("text").toString());
-            for (const auto &entry : next) {
-                const QString text = entry.toMap().value("text").toString();
-                if (!text.isEmpty() && !seen.contains(text)) {
-                    seen.insert(text);
-                    emit taskFinished(text);
-                }
-            }
-        }
-        m_completed = next;
-        m_haveCompletedSnapshot = true;
-        emit completedChanged();
     }
 }
 
@@ -681,7 +608,7 @@ QString Backend::resolveCompletedPath(const QVariantMap &item) const {
 
     QStringList roots;
     // Tests and custom layouts can point the lookup at extra folders.
-    const QString overrides = envOverride("SDM_SEARCH_DIRS", "OMA_QDL_SEARCH_DIRS");
+    const QString overrides = qEnvironmentVariable("SDM_SEARCH_DIRS");
     if (!overrides.isEmpty())
         roots << overrides.split(QDir::listSeparator(), Qt::SkipEmptyParts);
     roots << QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)
@@ -708,7 +635,7 @@ QString Backend::resolveCompletedPath(const QVariantMap &item) const {
 }
 
 void Backend::launch(const QString &target) {
-    const QString override = envOverride("SDM_OPEN", "OMA_QDL_OPEN");
+    const QString override = qEnvironmentVariable("SDM_OPEN");
     if (!override.isEmpty()) {
         if (!QProcess::startDetached(override, {target}))
             setStatus(tr("Could not open %1").arg(target));
@@ -763,7 +690,7 @@ void Backend::revealCompleted(const QVariantMap &item) {
     }
     const QFileInfo info(path);
 #ifdef Q_OS_WIN
-    if (envOverride("SDM_OPEN", "OMA_QDL_OPEN").isEmpty() && !info.isDir()) {
+    if (qEnvironmentVariable("SDM_OPEN").isEmpty() && !info.isDir()) {
         const QString arg = QStringLiteral("/select,") + QDir::toNativeSeparators(info.absoluteFilePath());
         if (!QProcess::startDetached(QStringLiteral("explorer.exe"), {arg}))
             launch(info.absolutePath());
@@ -1046,7 +973,7 @@ void Backend::syncEngineOptions() {
         m_engine->syncRuntimeOptions();
     } else if (qobject_cast<QGuiApplication *>(QCoreApplication::instance())
                && !scriptPath().isEmpty()
-               && envOverride("SDM_SCRIPT", "OMA_QDL_SCRIPT").isEmpty()) {
+               && qEnvironmentVariable("SDM_SCRIPT").isEmpty()) {
         QString err;
         command({QStringLiteral("--json"), QStringLiteral("setoptions")}, &err, 2000);
     }
@@ -1133,7 +1060,7 @@ void Backend::pauseAllAndQuit() {
 
 QString Backend::appVersion() const {
     const QString v = QCoreApplication::applicationVersion().trimmed();
-    return v.isEmpty() ? QStringLiteral("1.5.1") : v;
+    return v.isEmpty() ? QStringLiteral("1.5.2") : v;
 }
 
 void Backend::checkForUpdates(bool automatic) {
@@ -1662,7 +1589,6 @@ void Backend::scanDependencies() {
 #ifndef Q_OS_WIN
         {"jq", "jq", QT_TR_NOOP("JSON processor for downloader script"), true, {"jq", nullptr, nullptr}},
         {"curl", "curl", QT_TR_NOOP("HTTP client for aria2 RPC"), true, {"curl", nullptr, nullptr}},
-        {"fzf", "fzf", QT_TR_NOOP("Interactive TUI menus"), false, {"fzf", nullptr, nullptr}},
         {"notify-send", "notify-send", QT_TR_NOOP("Desktop notifications"), false, {"notify-send", nullptr, nullptr}},
 #endif
         {"js-runtime", "Node.js / Deno", QT_TR_NOOP("JavaScript runtime for yt-dlp"), false, {"node", "nodejs", "deno"}},

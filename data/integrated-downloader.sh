@@ -34,8 +34,6 @@ RPC_PORT="${QDL_RPC_PORT:-6800}"
 mkdir -p "$QDL_DIR" "$TEMP_DIR" "$YT_TMP_BASE" "$DL_DIR"
 touch "$SESSION_FILE" "$HISTORY_FILE" "$CANCELED_FILE" "$COMPLETED_FILE" "$COMPLETED_PATHS_FILE"
 
-export FZF_DEFAULT_OPTS="${FZF_DEFAULT_OPTS:-} --height=12 --border=rounded --color=border:cyan --info=hidden --ansi"
-
 # Keep notifications tidy: one app identity, and the canonical hint makes a new
 # notification replace the previous one of the same kind instead of stacking.
 notify() {
@@ -105,7 +103,6 @@ dep_package_for_distro() {
         arch:ffmpeg) echo "ffmpeg" ;;
         arch:jq) echo "jq" ;;
         arch:curl) echo "curl" ;;
-        arch:fzf) echo "fzf" ;;
         arch:notify-send) echo "libnotify" ;;
         arch:js-runtime) echo "nodejs" ;;
 
@@ -113,7 +110,6 @@ dep_package_for_distro() {
         debian:ffmpeg) echo "ffmpeg" ;;
         debian:jq) echo "jq" ;;
         debian:curl) echo "curl" ;;
-        debian:fzf) echo "fzf" ;;
         debian:notify-send) echo "libnotify-bin" ;;
         debian:js-runtime) echo "nodejs" ;;
 
@@ -126,7 +122,6 @@ dep_package_for_distro() {
             fi ;;
         fedora:jq) echo "jq" ;;
         fedora:curl) echo "curl" ;;
-        fedora:fzf) echo "fzf" ;;
         fedora:notify-send) echo "libnotify" ;;
         fedora:js-runtime) echo "nodejs" ;;
 
@@ -134,7 +129,6 @@ dep_package_for_distro() {
         suse:ffmpeg) echo "ffmpeg" ;;
         suse:jq) echo "jq" ;;
         suse:curl) echo "curl" ;;
-        suse:fzf) echo "fzf" ;;
         suse:notify-send) echo "libnotify-tools" ;;
         suse:js-runtime) echo "nodejs" ;;
     esac
@@ -166,7 +160,6 @@ DEP_SPECS=(
     "ffmpeg|Audio/video stream merging|true"
     "jq|JSON processor for downloader script|true"
     "curl|HTTP client for aria2 RPC|true"
-    "fzf|Interactive TUI menus|false"
     "notify-send|Desktop notifications|false"
     "js-runtime|JavaScript runtime for yt-dlp (node/deno)|false"
 )
@@ -278,24 +271,6 @@ install_missing_deps() {
 
     hash -r
     print_dependency_status
-}
-
-check_dependencies() {
-    local missing_tui=()
-    local cmd
-    for cmd in aria2c fzf curl jq yt-dlp ffmpeg; do
-        if ! command -v "$cmd" >/dev/null 2>&1; then
-            missing_tui+=("$cmd")
-        fi
-    done
-
-    if [[ ${#missing_tui[@]} -gt 0 ]]; then
-        echo "⚠️ Missing dependencies detected: ${missing_tui[*]}"
-        if ! install_missing_deps false; then
-            echo "❌ Please install missing dependencies via your package manager."
-            exit 1
-        fi
-    fi
 }
 
 # Move a single item into a directory without ever overwriting/deleting an
@@ -447,11 +422,6 @@ check_daemon_shutdown() {
             curl -s -d '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.shutdown", "params":["token:'"$RPC_SECRET"'"]}' "http://localhost:$RPC_PORT/jsonrpc" > /dev/null
         fi
     fi
-}
-
-cleanup_screen() {
-    tput rmcup 2>/dev/null
-    return 0
 }
 
 # Track yt-dlp jobs by a recorded PID instead of fragile pgrep matching.
@@ -627,100 +597,6 @@ add_ytdlp_configured() {
     echo "$(date '+%Y-%m-%d %H:%M:%S') | $url" >> "$HISTORY_FILE"
 
     run_ytdlp_download "$tmp_dir" & disown "$!"
-}
-
-# ==========================================
-# HELPER FUNCTIONS: LIST QUEUES
-# ==========================================
-show_active_tasks() {
-    # Aria2 tasks
-    local resp=$(curl -s --connect-timeout 1 -d '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.tellActive", "params":["token:'"$RPC_SECRET"'"]}' "http://localhost:$RPC_PORT/jsonrpc")
-    local count=$(echo "$resp" | jq -r '.result // [] | length')
-
-    local aria_out=""
-    if [[ "$count" != "0" && -n "$count" ]]; then
-        aria_out=$(echo "$resp" | jq -r '.result // [] | .[] |
-        (.totalLength | tonumber) as $t | (.completedLength | tonumber) as $c | (.downloadSpeed | tonumber) as $s |
-        (if $t > 0 then ($c / $t * 100) else 0 end) as $pct |
-        ($pct / 5 | floor) as $filled_count |
-        (20 - $filled_count) as $empty_count |
-        ([range($filled_count) | "█"] | join("")) as $bar_fill |
-        ([range($empty_count) | "░"] | join("")) as $bar_empty |
-        "\u001b[32m\($bar_fill)\u001b[90m\($bar_empty)\u001b[0m" as $bar |
-        ($s / 1024) as $spd_kb | (if $spd_kb >= 1024 then "\($spd_kb / 1024 * 10 | round / 10) MB/s" else "\($spd_kb * 10 | round / 10) KB/s" end) as $spd_raw |
-        "\u001b[36m\($spd_raw)\u001b[0m" as $spd_fmt |
-        (if $s > 0 and $t > 0 then ((($t - $c) / $s) | floor) else 0 end) as $eta_s |
-        (if $t == 0 then "N/A" elif $eta_s == 0 then "0s" elif $eta_s > 3600 then "\($eta_s / 3600 | floor)h \(($eta_s % 3600) / 60 | floor)m" else "\($eta_s / 60 | floor)m \($eta_s % 60)s" end) as $eta_raw |
-        "\u001b[33m\($eta_raw)\u001b[0m" as $eta_fmt |
-        (if (.files[0].path // "") != "" then (.files[0].path | split("/") | last) elif (.bittorrent.info.name // "") != "" then .bittorrent.info.name else "Metadata Pending..." end) as $raw_name |
-        (if ($raw_name | length) > 35 then ($raw_name[0:32] + "...") else $raw_name end) as $name |
-        "\u001b[35m\(.gid)\u001b[0m\t│\t\($bar) \($pct | floor)%\t│\t\($spd_fmt)\t│\tETA: \($eta_fmt)\t│\t\($name)"')
-    fi
-
-    # YT-DLP Tasks
-    local yt_out=""
-    shopt -s nullglob
-    for d in "$YT_TMP_BASE"/job_*; do
-        local pid
-        pid=$(get_ytdlp_pid "$d") || continue
-        local pct="0" spd="N/A" eta="N/A" name="Metadata Pending..."
-
-        if [[ -f "$d/progress.log" ]]; then
-            local dest=$(grep "^\[download\] Destination:" "$d/progress.log" | tail -n 1 | sed 's/.*Destination: //')
-            if [[ -n "$dest" ]]; then name=$(basename "$dest"); else name=$(cat "$d/url.txt" 2>/dev/null | sed -E 's/.*(v=|be\/)([a-zA-Z0-9_-]+).*/\2/'); fi
-
-            local latest=$(grep "^\[download\].*%" "$d/progress.log" | tail -n 1)
-            if [[ -n "$latest" ]]; then
-                pct=$(echo "$latest" | sed -n 's/.* \([0-9.]*\)%.*/\1/p')
-                spd=$(echo "$latest" | sed -n 's/.*at \([^ ]*\).*/\1/p')
-                eta=$(echo "$latest" | sed -n 's/.*ETA \([^ ]*\).*/\1/p')
-            fi
-        fi
-
-        [[ -z "$pct" ]] && pct="0"
-        [[ -z "$spd" ]] && spd="N/A"
-        [[ -z "$eta" ]] && eta="N/A"
-
-        local int_pct=${pct%.*}
-        [[ -z "$int_pct" ]] && int_pct=0
-        local filled=$(( int_pct / 5 ))
-        local empty=$(( 20 - filled ))
-
-        local bar_fill="" bar_empty=""
-        for ((i=0; i<filled; i++)); do bar_fill+="█"; done
-        for ((i=0; i<empty; i++)); do bar_empty+="░"; done
-
-        [[ ${#name} -gt 35 ]] && name="${name:0:32}..."
-
-        yt_out+="\u001b[35mYTDLP-$pid\u001b[0m\t│\t\u001b[32m${bar_fill}\u001b[90m${bar_empty}\u001b[0m ${int_pct}%\t│\t\u001b[36m${spd}\u001b[0m\t│\tETA: \u001b[33m${eta}\u001b[0m\t│\t${name}\n"
-    done
-    shopt -u nullglob
-
-    if [[ -n "$aria_out" || -n "$yt_out" ]]; then
-        { [[ -n "$aria_out" ]] && echo -e "$aria_out"; [[ -n "$yt_out" ]] && echo -e "$yt_out"; } | column -t -s $'\t'
-    else
-        echo "No active downloads..."
-    fi
-}
-
-show_incomplete_tasks() {
-    local paused failed canceled
-    paused=$(curl -s --connect-timeout 1 -d '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.tellWaiting", "params":["token:'"$RPC_SECRET"'", 0, 100]}' "http://localhost:$RPC_PORT/jsonrpc" | jq -r '.result // [] | .[]? | select(.status == "paused") | (if (.files[0]?.path // "") != "" then (.files[0].path | split("/") | last) else "Unknown" end) as $name | "[PAUSED] \(.gid) | \($name)"')
-    failed=$(curl -s --connect-timeout 1 -d '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.tellStopped", "params":["token:'"$RPC_SECRET"'", 0, 100]}' "http://localhost:$RPC_PORT/jsonrpc" | jq -r '.result // [] | .[]? | select((.errorCode | tonumber) != 0) | (if (.files[0]?.path // "") != "" then (.files[0].path | split("/") | last) else "Unknown" end) as $name | "[ERROR] \(.gid) | \($name)"')
-    canceled=$(awk '{print "[CANCELED] " $0}' "$CANCELED_FILE" 2>/dev/null)
-
-    shopt -s nullglob
-    for d in "$YT_TMP_BASE"/job_*; do
-        if [[ -d "$d" ]] && ! get_ytdlp_pid "$d" >/dev/null; then
-            local u=$(cat "$d/url.txt" 2>/dev/null)
-            echo "[YTDLP-FAIL] $(basename "$d") | $u"
-        fi
-    done
-    shopt -u nullglob
-
-    [[ -n "$paused" ]] && echo "$paused"
-    [[ -n "$failed" ]] && echo "$failed"
-    [[ -n "$canceled" ]] && echo "$canceled"
 }
 
 # ==========================================
@@ -1157,20 +1033,15 @@ show_help() {
     echo "  -v, --version        Show version information."
     echo "  -a, --add <url>      Add a standard URL, torrent file, or txt list of URLs."
     echo "  -y, --yt <url>       Download a media URL using yt-dlp (uses default best settings)."
-    echo "  --tui                Launch the interactive Terminal User Interface (Default behavior)."
     echo "  --check-deps         Verify runtime dependencies and exit."
     echo "  --install-deps [--yes] Install missing runtime dependencies."
     echo "  --update-ytdlp       Install or update yt-dlp from GitHub Releases."
     echo "  --json <cmd> [args]  Headless JSON API for apps/agents (see README)."
-    echo ""
-    echo "Note: Running the script without arguments launches the TUI."
 }
 
 if [[ $# -gt 0 ]]; then
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --get-active) show_active_tasks; exit 0 ;;
-            --get-incomplete) show_incomplete_tasks; exit 0 ;;
             -h|--help) show_help; exit 0 ;;
             -v|--version) echo "Quick Downloader Manager v$VERSION"; exit 0 ;;
             -a|--add)
@@ -1273,255 +1144,5 @@ if [[ $# -gt 0 ]]; then
     done
 fi
 
-# ==========================================
-# TERMINAL USER INTERFACE (TUI)
-# ==========================================
-check_dependencies
-generate_hook_script
-if grep -qE "^(http|ftp|magnet)" "$SESSION_FILE" 2>/dev/null; then
-    if ! is_daemon_running; then start_daemon; fi
-fi
-
-trap 'check_daemon_shutdown; cleanup_screen' EXIT
-trap 'exit 130' SIGINT
-trap 'exit 143' SIGTERM
-tput smcup
-clear
-
-start_tui() {
-    while true; do
-        local MENU="1. Add Standard URL/Torrent\n2. Add Youtube Media\n3. Active Progress\n4. Recent History\n5. Completed Downloads\n6. Manage Incomplete Queue\n7. Set Speed Limit (Only for Aria2)\n8. Exit"
-        local CHOICE=$(echo -e "$MENU" | fzf --reverse --prompt="Main Menu ❯ ")
-
-        case "$CHOICE" in
-            *1.*)
-                clear
-                echo -e "╭──────────────────────────────────────╮"
-                echo -e "│       ADD STANDARD DOWNLOAD(S)       │"
-                echo -e "╰──────────────────────────────────────╯"
-                read -e -p "❯ " RAW_INPUT
-                [[ -n "$RAW_INPUT" ]] && add_standard_download "$RAW_INPUT"
-                clear
-                ;;
-
-            *2.*)
-                clear
-                echo -e "╭──────────────────────────────────────╮"
-                echo -e "│           ADD YOUTUBE MEDIA          │"
-                echo -e "╰──────────────────────────────────────╯"
-                echo -n "🔗 Enter YouTube/Media link: "
-                read -r url
-                [[ -z "$url" ]] && continue
-
-                echo -n "📂 Is this a (v)ideo or (p)laylist? [v/p, default: v]: "
-                read -r type
-                if [[ "$type" == "p" || "$type" == "P" ]]; then
-                    local playlist_args="--yes-playlist"; local format_fetch_args="--yes-playlist --playlist-items 1"
-                else
-                    local playlist_args="--no-playlist"; local format_fetch_args="--no-playlist"
-                fi
-
-                echo "⏳ Fetching available formats..."
-                local RAW_OUTPUT=$(yt-dlp -4 -F $format_fetch_args "$url" 2>/dev/null)
-                if [[ -z "$RAW_OUTPUT" ]]; then echo "❌ Failed to fetch formats."; sleep 1.5; continue; fi
-
-                local HEADER=$(echo "$RAW_OUTPUT" | grep -E "^ID\s+EXT")
-                local FORMATS=$(echo "$RAW_OUTPUT" | awk '/^---/{flag=1; next} flag')
-                local FORMATS_VIDEO=$(echo "$FORMATS" | grep -vi "audio only" | grep -vi "storyboard")
-                local FORMATS_AUDIO=$(echo "$FORMATS" | grep -i "audio only")
-
-                local VIDEO_ID=$(echo "$FORMATS_VIDEO" | fzf --header="$HEADER" --prompt="Select VIDEO (Enter to confirm, ESC to skip) > " --reverse | awk '{print $1}')
-                local AUDIO_ID=$(echo "$FORMATS_AUDIO" | fzf --header="$HEADER" --prompt="Select AUDIO (Enter to confirm, ESC to skip) > " --reverse | awk '{print $1}')
-
-                echo -n "📝 Download subtitles? [y/N]: "; read -r get_subs
-                echo -n "🔖 Embed chapters? [y/N]: "; read -r get_chapters
-                echo -n "📄 Download video description? [y/N]: "; read -r get_desc
-                echo -n "📁 Save location? [Press Enter for ~/Downloads]: "; read -r save_path
-
-                [[ -z "$save_path" ]] && save_path="$DL_DIR"
-                save_path="${save_path/#\~/$HOME}"
-                mkdir -p "$save_path"
-
-                local job_id=$(new_job_id)
-                local tmp_dir="$YT_TMP_BASE/$job_id"
-                mkdir -p "$tmp_dir/data"
-
-                local cmd=(yt-dlp -4 --newline --no-colors $playlist_args -P "$tmp_dir/data")
-                if [[ -n "$VIDEO_ID" && -n "$AUDIO_ID" ]]; then cmd+=(-f "${VIDEO_ID}+${AUDIO_ID}"); elif [[ -n "$VIDEO_ID" ]]; then cmd+=(-f "${VIDEO_ID}"); elif [[ -n "$AUDIO_ID" ]]; then cmd+=(-f "${AUDIO_ID}"); fi
-                [[ "$get_subs" =~ ^[Yy]$ ]] && cmd+=(--write-subs --embed-subs --sub-langs "all,en")
-                [[ "$get_chapters" =~ ^[Yy]$ ]] && cmd+=(--embed-chapters)
-                [[ "$get_desc" =~ ^[Yy]$ ]] && cmd+=(--write-description)
-                cmd+=("$url")
-
-                echo "$url" > "$tmp_dir/url.txt"; echo "$save_path" > "$tmp_dir/save_path.txt"
-                write_cmd_script "$tmp_dir" "${cmd[@]}"
-
-                echo "$(date '+%Y-%m-%d %H:%M:%S') | $url" >> "$HISTORY_FILE"
-                run_ytdlp_download "$tmp_dir" & disown "$!"
-                echo "✅ Media Download started in background."; sleep 1; clear
-                ;;
-
-            *3.*)
-                if ! is_daemon_running; then start_daemon; fi
-                while true; do
-                    local OUTPUT=$(bash "$0" --get-active | fzf --prompt="Active ❯ " \
-                        --header="Tab: Multi-select | P: Pause | U: Unpause (yt-dlp) | C: Cancel | R: Refresh | Q/Esc: Menu" \
-                        --bind="r:reload(bash \"$0\" --get-active),R:reload(bash \"$0\" --get-active)" \
-                        --expect=esc,q,p,u,c,P,U,C -m)
-
-                    local KEY=$(echo "$OUTPUT" | head -n 1 | tr '[:upper:]' '[:lower:]')
-                    local SELECTIONS=$(echo "$OUTPUT" | tail -n +2)
-
-                    if [[ "$KEY" == "esc" || "$KEY" == "q" ]]; then break; fi
-
-                    if [[ -n "$SELECTIONS" && -n "$KEY" ]]; then
-                        while IFS= read -r line; do
-                            line="${line%$'\r'}"; [[ -z "$line" || "$line" == "No active downloads..." ]] && continue
-                            local GID=$(echo "$line" | awk '{print $1}')
-
-                            if [[ "$GID" == YTDLP-* ]]; then
-                                local pid=${GID#YTDLP-}
-                                if [[ "$KEY" == "p" ]]; then kill -STOP "$pid" 2>/dev/null; fi
-                                if [[ "$KEY" == "u" ]]; then kill -CONT "$pid" 2>/dev/null; fi
-                                if [[ "$KEY" == "c" ]]; then kill -TERM "$pid" 2>/dev/null; fi
-                                continue
-                            fi
-
-                            if [[ "$KEY" == "p" ]]; then
-                                local payload=$(jq -n --arg token "token:$RPC_SECRET" --arg gid "$GID" '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.forcePause", "params":[$token, $gid]}')
-                                curl -s -d "$payload" "http://localhost:$RPC_PORT/jsonrpc" > /dev/null
-                            elif [[ "$KEY" == "c" ]]; then
-                                local info=$(curl -s -d '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.tellStatus", "params":["token:'"$RPC_SECRET"'", "'"$GID"'"]}' "http://localhost:$RPC_PORT/jsonrpc")
-                                if [[ -n "$info" ]]; then
-                                    local t_url=$(echo "$info" | jq -r '.result?.files?[0]?.uris?[0]?.uri // empty')
-                                    if [[ -z "$t_url" ]]; then
-                                        local t_name=$(echo "$info" | jq -r 'if .result?.bittorrent?.info?.name then .result.bittorrent.info.name elif (.result?.files?[0]?.path // "") != "" then (.result.files[0].path | split("/") | last) else empty end')
-                                        [[ -n "$t_name" ]] && t_url=$(grep -iF "$t_name" "$HISTORY_FILE" | tail -n 1 | sed 's/^.* | //')
-                                    fi
-                                fi
-                                local payload=$(jq -n --arg token "token:$RPC_SECRET" --arg gid "$GID" '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.forceRemove", "params":[$token, $gid]}')
-                                curl -s -d "$payload" "http://localhost:$RPC_PORT/jsonrpc" > /dev/null
-                                sleep 0.2
-                                local dl_dir_path=$(echo "$info" | jq -r '.result.dir // empty')
-                                if [[ -n "$dl_dir_path" && "$dl_dir_path" == "$TEMP_DIR"/* ]]; then rm -rf "$dl_dir_path"; fi
-                                if [ -n "$t_url" ]; then echo "$t_url" >> "$CANCELED_FILE"; fi
-                            fi
-                        done <<< "$SELECTIONS"
-                    fi
-                done
-                ;;
-
-            *4.*)
-                while true; do
-                    local OUTPUT=$(cat "$HISTORY_FILE" | fzf --prompt="History ❯ " --header="Tab: Multi-select | C: Clear selected | Q/Esc: Menu" --expect=esc,q,c,C -m)
-                    local KEY=$(echo "$OUTPUT" | head -n 1 | tr '[:upper:]' '[:lower:]'); local SELECTIONS=$(echo "$OUTPUT" | tail -n +2)
-                    if [[ "$KEY" == "esc" || "$KEY" == "q" ]]; then break; fi
-                    if [[ "$KEY" == "c" && -n "$SELECTIONS" ]]; then
-                        while IFS= read -r line; do
-                            line="${line%$'\r'}"; [[ -z "$line" ]] && continue
-                            grep -v -F "$line" "$HISTORY_FILE" > "${HISTORY_FILE}.tmp"; mv "${HISTORY_FILE}.tmp" "$HISTORY_FILE"
-                        done <<< "$SELECTIONS"
-                    fi
-                done
-                ;;
-
-            *5.*)
-                while true; do
-                    local OUTPUT=$(cat "$COMPLETED_FILE" | fzf --prompt="Completed ❯ " --header="Tab: Multi-select | C: Clear selected | Q/Esc: Menu" --expect=esc,q,c,C -m)
-                    local KEY=$(echo "$OUTPUT" | head -n 1 | tr '[:upper:]' '[:lower:]'); local SELECTIONS=$(echo "$OUTPUT" | tail -n +2)
-                    if [[ "$KEY" == "esc" || "$KEY" == "q" ]]; then break; fi
-                    if [[ "$KEY" == "c" && -n "$SELECTIONS" ]]; then
-                        while IFS= read -r line; do
-                            line="${line%$'\r'}"; [[ -z "$line" ]] && continue
-                            grep -v -F "$line" "$COMPLETED_FILE" > "${COMPLETED_FILE}.tmp"; mv "${COMPLETED_FILE}.tmp" "$COMPLETED_FILE"
-                        done <<< "$SELECTIONS"
-                    fi
-                done
-                ;;
-
-            *6.*)
-                if ! is_daemon_running; then start_daemon; fi
-                while true; do
-                    local OUTPUT=$(bash "$0" --get-incomplete | fzf --prompt="Incomplete Queue ❯ " \
-                        --header="Tab: Multi-select | R: Retry/Resume | C: Clear | Q/Esc: Menu" \
-                        --expect=esc,q,r,c,R,C -m)
-
-                    local KEY=$(echo "$OUTPUT" | head -n 1 | tr '[:upper:]' '[:lower:]')
-                    local SELECTIONS=$(echo "$OUTPUT" | tail -n +2)
-
-                    if [[ "$KEY" == "esc" || "$KEY" == "q" ]]; then break; fi
-
-                    if [[ -n "$SELECTIONS" && -n "$KEY" ]]; then
-                        while IFS= read -r line; do
-                            line="${line%$'\r'}"; [[ -z "$line" ]] && continue
-
-                            if [[ "$line" == \[YTDLP-FAIL\]* ]]; then
-                                local temp="${line#*] }"; local JID="${temp%% | *}"
-                                if [[ "$KEY" == "r" ]]; then run_ytdlp_download "$YT_TMP_BASE/$JID" & disown "$!"; fi
-                                if [[ "$KEY" == "c" ]]; then rm -rf "$YT_TMP_BASE/$JID"; fi
-                                continue
-                            fi
-
-                            if [[ "$line" == \[PAUSED\]* || "$line" == \[ERROR\]* ]]; then
-                                local temp="${line#*] }"; local GID="${temp%% | *}"
-                                if [[ "$KEY" == "r" ]]; then
-                                    local payload=$(jq -n --arg token "token:$RPC_SECRET" --arg gid "$GID" '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.unpause", "params":[$token, $gid]}')
-                                    curl -s -d "$payload" "http://localhost:$RPC_PORT/jsonrpc" > /dev/null
-                                elif [[ "$KEY" == "c" ]]; then
-                                    local dl_dir_path=$(curl -s -d '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.tellStatus", "params":["token:'"$RPC_SECRET"'", "'"$GID"'"]}' "http://localhost:$RPC_PORT/jsonrpc" | jq -r '.result.dir // empty')
-                                    local payload=$(jq -n --arg token "token:$RPC_SECRET" --arg gid "$GID" '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.removeDownloadResult", "params":[$token, $gid]}')
-                                    curl -s -d "$payload" "http://localhost:$RPC_PORT/jsonrpc" > /dev/null
-                                    if [[ -n "$dl_dir_path" && "$dl_dir_path" == "$TEMP_DIR"/* ]]; then rm -rf "$dl_dir_path"; fi
-                                fi
-
-                            elif [[ "$line" == \[CANCELED\]* ]]; then
-                                local URL="${line#*] }"
-                                if [[ "$KEY" == "r" ]]; then
-                                    local rand_hash=$(tr -dc A-Za-z0-9 </dev/urandom | head -c 8)
-                                    local target_dir="$TEMP_DIR/$rand_hash"
-                                    local payload
-
-                                    if [[ -f "$URL" && "$URL" == *.torrent ]]; then
-                                        local b64=$(base64 -w 0 < "$URL")
-                                        payload=$(jq -n --arg token "token:$RPC_SECRET" --arg b64 "$b64" --arg dir "$target_dir" '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.addTorrent", "params":[$token, $b64, [], {"dir": $dir}]}')
-                                    else
-                                        payload=$(jq -n --arg token "token:$RPC_SECRET" --arg url "$URL" --arg dir "$target_dir" '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.addUri", "params":[$token, [$url], {"dir": $dir}]}')
-                                    fi
-                                    curl -s -d "$payload" "http://localhost:$RPC_PORT/jsonrpc" > /dev/null
-
-                                    grep -v -F "$URL" "$CANCELED_FILE" > "${CANCELED_FILE}.tmp"; mv "${CANCELED_FILE}.tmp" "$CANCELED_FILE"
-                                elif [[ "$KEY" == "c" ]]; then
-                                    grep -v -F "$URL" "$CANCELED_FILE" > "${CANCELED_FILE}.tmp"; mv "${CANCELED_FILE}.tmp" "$CANCELED_FILE"
-                                    local URL_BASE=$(basename "$URL")
-                                    if [[ -n "$URL_BASE" && "$URL_BASE" != "." && "$URL_BASE" != "/" ]]; then
-                                        for d in "$TEMP_DIR"/*/; do if [[ -d "$d" ]] && find "$d" -name "$URL_BASE*" -print -quit | grep -q .; then rm -rf "$d"; fi; done
-                                    fi
-                                fi
-                            fi
-                        done <<< "$SELECTIONS"
-                    fi
-                done
-                ;;
-
-            *7.*)
-                local CURRENT_LIMIT=$(get_speed_limit)
-                [[ "$CURRENT_LIMIT" == "0" ]] && local STATUS="Unlimited" || local STATUS="${CURRENT_LIMIT}"
-                local SPEED=$(echo "" | fzf --print-query --prompt="Speed Limit (Current: $STATUS) e.g., 2M, 500K, 0 (Esc to cancel) ❯ " --bind="esc:abort" | head -n 1)
-                if [[ -n "$SPEED" ]]; then
-                    if set_speed_limit "$SPEED"; then
-                        echo "✔ Speed limit saved."
-                    else
-                        echo "✖ Invalid speed limit."
-                    fi
-                fi
-                ;;
-
-            *8.*|"")
-                check_daemon_shutdown
-                break
-                ;;
-        esac
-    done
-}
-
-start_tui
+show_help
+exit 0

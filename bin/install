@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PKG_VER="1.5.1"
+PKG_VER="1.5.2"
 
 run_priv() {
     if [ "${EUID:-$(id -u)}" -eq 0 ]; then
@@ -102,7 +102,6 @@ elif [[ "$distro" =~ ^(debian|ubuntu|linuxmint|pop|elementary|zorin|kali|neon)$ 
         qml6-module-qtqml-models
         qml6-module-qtqml-workerscript
         aria2
-        fzf
         curl
         jq
         ffmpeg
@@ -154,7 +153,6 @@ elif [[ "$distro" =~ ^(fedora|rhel|centos|rocky|almalinux)$ || "$distro_like" =~
         qt6-qtbase-devel
         qt6-qtdeclarative-devel
         aria2
-        fzf
         curl
         jq
         libnotify
@@ -194,7 +192,6 @@ elif [[ "$distro" == *"suse"* || "$distro_like" == *"suse"* || -f /etc/SuSE-rele
         qt6-base-devel
         qt6-declarative-devel
         aria2
-        fzf
         curl
         jq
         libnotify-tools

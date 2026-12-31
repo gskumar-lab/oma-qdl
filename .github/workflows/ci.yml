@@ -34,7 +34,6 @@ jobs:
             libgl1-mesa-dev \
             libxkbcommon-dev \
             aria2 \
-            fzf \
             curl \
             jq \
             ffmpeg \

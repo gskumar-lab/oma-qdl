@@ -180,7 +180,6 @@ private:
     void refreshAfterAction();
     void startRefresh();
     void applySnapshot(const QJsonObject &data);
-    void refreshLegacy();
     void runAction(const QStringList &args, const QString &message);
     void runActions(const QList<QStringList> &commands, const QString &message);
     void setStatus(const QString &message);

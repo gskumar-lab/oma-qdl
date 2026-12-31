@@ -373,6 +373,7 @@ esac
         const QString script = dir.filePath("downloader.sh");
         const QString body = R"sh(#!/bin/sh
 case "$2" in
+  snapshot) echo '{"ok":true,"data":{"active":[{"id":"GID1","kind":"aria2","name":"movie.mkv","progress":42,"state":"paused","info":"Downloading"},{"id":"GID2","kind":"aria2","name":"active.mkv","progress":55,"state":"active","info":"Downloading"},{"id":"GID3","kind":"yt","name":"Waiting for metadata…","progress":0,"state":"running","info":"Waiting for metadata…"}],"queue":[{"id":"ytjob","kind":"ytjob","label":"failed-video.mkv","detail":"url","job":"/tmp/job_x"}],"limit":"0","history":[{"text":"a past download"}],"completed":[{"text":"a completed download"}]}}' ;;
   active) echo '{"ok":true,"data":[{"id":"GID1","kind":"aria2","name":"movie.mkv","progress":42,"state":"paused","info":"Downloading"},{"id":"GID2","kind":"aria2","name":"active.mkv","progress":55,"state":"active","info":"Downloading"},{"id":"GID3","kind":"yt","name":"Waiting for metadata…","progress":0,"state":"running","info":"Waiting for metadata…"}]}' ;;
   queue) echo '{"ok":true,"data":[{"id":"ytjob","kind":"ytjob","label":"failed-video.mkv","detail":"url","job":"/tmp/job_x"}]}' ;;
   limit) echo '{"ok":true,"data":{"limit":"0"}}' ;;
@@ -512,6 +513,9 @@ esac
             "#!/bin/sh\n"
             "data=\"@DATA@\"\n"
             "case \"$2\" in\n"
+            "  snapshot)\n"
+            "    jq -n --slurpfile a \"$data/active.json\" --slurpfile q \"$data/queue.json\" --slurpfile l \"$data/limit.json\" --slurpfile h \"$data/history.json\" --slurpfile c \"$data/completed.json\" "
+            "'{ok:true,data:{active:$a[0].data,queue:$q[0].data,limit:$l[0].data.limit,history:$h[0].data,completed:$c[0].data}}' ;;\n"
             "  active|queue|history|completed|limit)\n"
             "    cat \"$data/$2.json\" ;;\n"
             "  pause|resume|cancel|retry|clear|history_clear|completed_clear|setlimit)\n"
@@ -1548,9 +1552,9 @@ esac
         qputenv("PATH", binDir.path().toUtf8());
 
         Backend backend;
-        QCOMPARE(backend.dependencies().size(), 8);
+        QCOMPARE(backend.dependencies().size(), 7);
         QCOMPARE(backend.missingRequiredCount(), 2);
-        QCOMPARE(backend.missingOptionalCount(), 3);
+        QCOMPARE(backend.missingOptionalCount(), 2);
         QVERIFY(!backend.dependenciesReady());
 
         const QJsonObject report = backend.dependencyReport();
@@ -1561,7 +1565,7 @@ esac
         makeExe("ffmpeg");
         backend.verifyDependencies();
         QCOMPARE(backend.missingRequiredCount(), 0);
-        QCOMPARE(backend.missingOptionalCount(), 3);
+        QCOMPARE(backend.missingOptionalCount(), 2);
         QVERIFY(backend.dependenciesReady());
 
         // Outdated yt-dlp (pre-2026) is flagged when checkDependencyVersions runs.

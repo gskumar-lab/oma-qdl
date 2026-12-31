@@ -1,5 +1,5 @@
 Name:           simple-download-manager
-Version:        1.5.1
+Version:        1.5.2
 Release:        1%{?dist}
 Summary:        A simple desktop download manager for aria2, torrents, and yt-dlp
 
@@ -21,7 +21,6 @@ Recommends:     ffmpeg
 Recommends:     libnotify
 Recommends:     nodejs
 Suggests:       yt-dlp
-Suggests:       fzf
 
 %description
 A one-window Qt 6 / QML desktop download manager and JSON CLI wrapper
@@ -52,7 +51,7 @@ install -Dm644 pkgbuild/%{name}.svg %{buildroot}%{_datadir}/icons/hicolor/scalab
 %{_datadir}/icons/hicolor/scalable/apps/%{name}.svg
 
 %changelog
-* Wed Dec 30 2026 SanthoshKumar G <gskumar25792@gmail.com> - 1.5.1-1
+* Wed Dec 30 2026 SanthoshKumar G <gskumar25792@gmail.com> - 1.5.2-1
 - Fix GUI app updates to use pkexec when non-interactive instead of terminal sudo
 - Add --debug stderr logging and logs CLI command
 
