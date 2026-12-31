@@ -168,11 +168,20 @@ Rectangle {
 
                     Label {
                         Layout.fillWidth: true
+                        visible: settingsProxyField.text.trim().length > 0 && !backend.isValidProxyUrl(settingsProxyField.text)
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: root.fs(12)
+                        color: "#ff5f6d"
+                        text: qsTr("Enter a valid proxy URL with port, e.g. http://127.0.0.1:8080 or socks5://127.0.0.1:1080.")
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
                         wrapMode: Text.WordWrap
                         font.pixelSize: root.fs(12)
                         lineHeight: 1.3
                         color: root.mutedColor
-                        text: qsTr("Concurrent downloads and proxy changes apply to new yt-dlp jobs immediately and to aria2c on its next daemon start.")
+                        text: qsTr("Concurrency, proxy, and download speed limit apply immediately to aria2c and new yt-dlp jobs.")
                     }
 
                     Rectangle {
@@ -381,6 +390,7 @@ Rectangle {
                 QdlPrimaryButton {
                     objectName: "saveSettingsButton"
                     visible: settingsTabs.currentIndex === 0
+                    enabled: settingsProxyField.text.trim().length === 0 || backend.isValidProxyUrl(settingsProxyField.text)
                     text: qsTr("Save")
                     onClicked: {
                         var concurrentOpts = [1, 2, 3, 4, 5, 6, 8, 10]

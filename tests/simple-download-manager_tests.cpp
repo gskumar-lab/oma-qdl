@@ -2151,9 +2151,21 @@ esac
         QVERIFY(rpcMethods.contains("aria2.addTorrent"));
         QCOMPARE(engine.execute({"--json", "history"}).toArray().size(), 2);
 
-        // Live speed limit propagates to aria2.changeGlobalOption
+        // Live speed limit & runtime option sync propagate to aria2.changeGlobalOption
         QVERIFY(engine.execute({"--json", "setlimit", "3M"}, &err).isObject());
         QCOMPARE(lastGlobalLimit, QString("3M"));
+        env.insert("QDL_MAX_CONCURRENT", "6");
+        env.insert("QDL_PROXY_URL", "http://127.0.0.1:8080");
+        engine.setEnvironment(env);
+        engine.syncRuntimeOptions();
+
+        // Proxy validation & online reachability defaults
+        QVERIFY(Backend::isValidProxyUrl(""));
+        QVERIFY(Backend::isValidProxyUrl("http://127.0.0.1:8080"));
+        QVERIFY(Backend::isValidProxyUrl("socks5://user:pass@127.0.0.1:1080"));
+        QVERIFY(!Backend::isValidProxyUrl("ftp://127.0.0.1:21"));
+        QVERIFY(!Backend::isValidProxyUrl("http://127.0.0.1"));
+        QVERIFY(!Backend::isValidProxyUrl("not-a-url"));
 
         // Snapshot harvests completed aria2 item, renames safely around existing file, removes temp dir
         const QJsonObject snap = engine.execute({"--json", "snapshot"}, &err).toObject();

@@ -202,7 +202,7 @@ Rectangle {
                             labelSize: 11
                             leftPadding: 8
                             rightPadding: 8
-                            checked: bottomBar.limitText(backend.speedLimit).toUpperCase() === modelData.val.toUpperCase()
+                            activeChoice: bottomBar.limitText(backend.speedLimit).toUpperCase() === modelData.val.toUpperCase()
                             text: modelData.label
                             onClicked: {
                                 limitField.text = modelData.val

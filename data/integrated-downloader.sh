@@ -413,6 +413,16 @@ start_daemon() {
         --rpc-secret="$RPC_SECRET"
         --on-download-complete="$HOOK_SCRIPT"
         --max-concurrent-downloads="$MAX_CONCURRENT"
+        --split=8
+        --max-connection-per-server=8
+        --min-split-size=1M
+        --connect-timeout=15
+        --timeout=30
+        --max-tries=5
+        --retry-wait=3
+        --enable-dht=true
+        --bt-enable-lpd=true
+        --seed-time=0
         --quiet=true
     )
     [[ -n "$PROXY_URL" ]] && aria_args+=(--all-proxy="$PROXY_URL")
@@ -565,7 +575,7 @@ write_cmd_script() {
 }
 
 ytdlp_extra_args() {
-    YTDLP_EXTRA_ARGS=()
+    YTDLP_EXTRA_ARGS=(--socket-timeout 20 --retries 5 --fragment-retries 5)
     [[ -n "$COOKIES_BROWSER" ]] && YTDLP_EXTRA_ARGS+=(--cookies-from-browser "$COOKIES_BROWSER")
     [[ -n "$PROXY_URL" ]] && YTDLP_EXTRA_ARGS+=(--proxy "$PROXY_URL")
 }
@@ -1245,6 +1255,14 @@ if [[ $# -gt 0 ]]; then
                     setlimit)
                         [[ -n "$2" ]] || json_fail "Invalid speed limit"
                         set_speed_limit "$2" || json_fail "Invalid speed limit"
+                        json_done ;;
+                    setoptions)
+                        if is_daemon_running; then
+                            local payload
+                            payload=$(jq -n --arg token "token:$RPC_SECRET" --arg mc "$MAX_CONCURRENT" --arg px "$PROXY_URL" \
+                                '{"jsonrpc":"2.0", "id":"qdl", "method":"aria2.changeGlobalOption", "params":[$token, {"max-concurrent-downloads": $mc, "all-proxy": $px}]}')
+                            curl -s --connect-timeout 1 --max-time 2 -d "$payload" "http://localhost:$RPC_PORT/jsonrpc" > /dev/null || true
+                        fi
                         json_done ;;
                     *) json_fail "Unknown JSON command: $sub" ;;
                 esac

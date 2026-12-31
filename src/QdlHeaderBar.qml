@@ -69,6 +69,28 @@ ColumnLayout {
                 font.pixelSize: root.fs(11)
             }
         }
+        Rectangle {
+            objectName: "offlinePill"
+            visible: !backend.online
+            implicitHeight: 22
+            implicitWidth: offlinePillLabel.implicitWidth + 14
+            radius: Math.min(11, theme.radius + 5)
+            color: Qt.rgba(0.96, 0.65, 0.14, 0.15)
+            border.width: 1
+            border.color: Qt.rgba(0.96, 0.65, 0.14, 0.45)
+
+            Label {
+                id: offlinePillLabel
+                anchors.centerIn: parent
+                text: qsTr("Offline")
+                color: "#f5a623"
+                font.pixelSize: root.fs(11)
+                font.bold: true
+            }
+            ToolTip.visible: offlineHover.hovered
+            ToolTip.text: qsTr("No network connection detected — downloads will resume when back online")
+            HoverHandler { id: offlineHover }
+        }
         Label {
             text: backend.status
             color: theme.muted

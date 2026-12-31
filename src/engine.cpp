@@ -115,6 +115,16 @@ void DownloaderEngine::setEnvironment(const QProcessEnvironment &env) {
     m_env = env;
 }
 
+void DownloaderEngine::syncRuntimeOptions() {
+    if (!isAria2Running())
+        return;
+    QJsonObject opts;
+    opts.insert(QStringLiteral("max-concurrent-downloads"), QString::number(maxConcurrent()));
+    opts.insert(QStringLiteral("max-overall-download-limit"), readSpeedLimit());
+    opts.insert(QStringLiteral("all-proxy"), proxyUrl());
+    aria2Rpc(QStringLiteral("aria2.changeGlobalOption"), {opts});
+}
+
 QString DownloaderEngine::dataDir() const {
     const QString overrideDir = m_env.value(QStringLiteral("QDL_DIR")).trimmed();
     if (!overrideDir.isEmpty())
@@ -314,6 +324,13 @@ bool DownloaderEngine::ensureAria2Running(QString *errorOut) {
         QStringLiteral("--dir=%1").arg(downloadDir()),
         QStringLiteral("--max-concurrent-downloads=%1").arg(maxConcurrent()),
         QStringLiteral("--max-overall-download-limit=%1").arg(readSpeedLimit()),
+        QStringLiteral("--split=8"),
+        QStringLiteral("--max-connection-per-server=8"),
+        QStringLiteral("--min-split-size=1M"),
+        QStringLiteral("--connect-timeout=15"),
+        QStringLiteral("--timeout=30"),
+        QStringLiteral("--max-tries=5"),
+        QStringLiteral("--retry-wait=3"),
         QStringLiteral("--save-session=%1").arg(sessionFile()),
         QStringLiteral("--save-session-interval=10"),
         QStringLiteral("--continue=true"),
@@ -321,6 +338,9 @@ bool DownloaderEngine::ensureAria2Running(QString *errorOut) {
         QStringLiteral("--auto-file-renaming=true"),
         QStringLiteral("--bt-save-metadata=true"),
         QStringLiteral("--follow-torrent=true"),
+        QStringLiteral("--enable-dht=true"),
+        QStringLiteral("--bt-enable-lpd=true"),
+        QStringLiteral("--seed-time=0"),
         QStringLiteral("--quiet=true"),
     };
     if (QFileInfo::exists(sessionFile()) && QFileInfo(sessionFile()).size() > 0)
@@ -361,9 +381,9 @@ QJsonValue DownloaderEngine::execute(const QStringList &args, QString *errorOut)
     if (sub == QStringLiteral("snapshot"))
         return buildSnapshot();
     if (sub == QStringLiteral("active"))
-        return buildActive();
+        return buildActive(isAria2Running());
     if (sub == QStringLiteral("queue") || sub == QStringLiteral("incomplete"))
-        return buildQueue();
+        return buildQueue(isAria2Running());
     if (sub == QStringLiteral("limit"))
         return QJsonObject{{QStringLiteral("limit"), readSpeedLimit()}};
     if (sub == QStringLiteral("history"))
@@ -421,8 +441,8 @@ QJsonValue DownloaderEngine::execute(const QStringList &args, QString *errorOut)
     return QJsonValue();
 }
 
-void DownloaderEngine::harvestCompletedAria2() {
-    if (!isAria2Running())
+void DownloaderEngine::harvestCompletedAria2(bool aria2Up) {
+    if (!aria2Up)
         return;
     const QJsonArray stopped = aria2Rpc(QStringLiteral("aria2.tellStopped"), {0, 1000}).toArray();
     for (const QJsonValue &v : stopped) {
@@ -484,19 +504,20 @@ void DownloaderEngine::harvestCompletedAria2() {
 }
 
 QJsonObject DownloaderEngine::buildSnapshot() {
-    harvestCompletedAria2();
+    const bool aria2Up = isAria2Running();
+    harvestCompletedAria2(aria2Up);
     QJsonObject obj;
-    obj.insert(QStringLiteral("active"), buildActive());
-    obj.insert(QStringLiteral("queue"), buildQueue());
+    obj.insert(QStringLiteral("active"), buildActive(aria2Up));
+    obj.insert(QStringLiteral("queue"), buildQueue(aria2Up));
     obj.insert(QStringLiteral("limit"), readSpeedLimit());
     obj.insert(QStringLiteral("history"), buildLines(historyFile()));
     obj.insert(QStringLiteral("completed"), buildCompleted());
     return obj;
 }
 
-QJsonArray DownloaderEngine::buildActive() {
+QJsonArray DownloaderEngine::buildActive(bool aria2Up) {
     QJsonArray out;
-    if (isAria2Running()) {
+    if (aria2Up) {
         const QJsonArray items = aria2Rpc(QStringLiteral("aria2.tellActive")).toArray();
         for (const QJsonValue &v : items) {
             const QJsonObject item = v.toObject();
@@ -562,7 +583,7 @@ QJsonArray DownloaderEngine::buildActive() {
     return out;
 }
 
-QJsonArray DownloaderEngine::buildQueue() {
+QJsonArray DownloaderEngine::buildQueue(bool aria2Up) {
     QJsonArray out;
     // Failed yt-dlp job dirs left on disk
     QDir ytDir(ytTmpBase());
@@ -584,7 +605,7 @@ QJsonArray DownloaderEngine::buildQueue() {
         out.append(row);
     }
 
-    if (isAria2Running()) {
+    if (aria2Up) {
         const QJsonArray waiting = aria2Rpc(QStringLiteral("aria2.tellWaiting"), {0, 1000}).toArray();
         for (const QJsonValue &v : waiting) {
             const QJsonObject item = v.toObject();
@@ -760,7 +781,10 @@ bool DownloaderEngine::addMediaOptions(const QString &url, bool playlist, const 
     const QString jobDir = QDir(ytTmpBase()).filePath(jobName);
     QDir().mkpath(jobDir);
 
-    QStringList args = {QStringLiteral("--newline"), QStringLiteral("--progress")};
+    QStringList args = {QStringLiteral("--newline"), QStringLiteral("--progress"),
+                        QStringLiteral("--socket-timeout"), QStringLiteral("20"),
+                        QStringLiteral("--retries"), QStringLiteral("5"),
+                        QStringLiteral("--fragment-retries"), QStringLiteral("5")};
     args.append(playlist ? QStringLiteral("--yes-playlist") : QStringLiteral("--no-playlist"));
     if (!cookiesBrowser().isEmpty())
         args << QStringLiteral("--cookies-from-browser") << cookiesBrowser();
@@ -1018,7 +1042,20 @@ void DownloaderEngine::fetchFormats(const QString &url, bool playlist,
     m_formatsProcess = process;
     process->setProcessEnvironment(m_env);
 
-    QStringList args = {QStringLiteral("-4"), QStringLiteral("-J")};
+    auto *timeout = new QTimer(process);
+    timeout->setSingleShot(true);
+    timeout->setInterval(30000);
+    connect(timeout, &QTimer::timeout, process, [this, process, onFailed]() {
+        if (m_formatsProcess == process)
+            m_formatsProcess = nullptr;
+        process->kill();
+        process->deleteLater();
+        onFailed(tr("Timed out waiting for media info — check your connection or proxy"));
+    });
+
+    QStringList args = {QStringLiteral("-4"), QStringLiteral("-J"),
+                        QStringLiteral("--socket-timeout"), QStringLiteral("20"),
+                        QStringLiteral("--retries"), QStringLiteral("3")};
     if (!cookiesBrowser().isEmpty())
         args << QStringLiteral("--cookies-from-browser") << cookiesBrowser();
     if (!proxyUrl().isEmpty())
@@ -1030,9 +1067,13 @@ void DownloaderEngine::fetchFormats(const QString &url, bool playlist,
     args << url.trimmed();
 
     connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-            this, [this, process, onReady, onFailed](int code, QProcess::ExitStatus status) {
-                if (m_formatsProcess == process)
-                    m_formatsProcess = nullptr;
+            this, [this, process, timeout, onReady, onFailed](int code, QProcess::ExitStatus status) {
+                timeout->stop();
+                if (m_formatsProcess != process) {
+                    process->deleteLater();
+                    return;
+                }
+                m_formatsProcess = nullptr;
                 const QByteArray stdoutData = process->readAllStandardOutput();
                 process->deleteLater();
                 if (status != QProcess::NormalExit || code != 0 || stdoutData.trimmed().isEmpty()) {
@@ -1048,6 +1089,7 @@ void DownloaderEngine::fetchFormats(const QString &url, bool playlist,
             });
 
     process->start(ytDlpProgram(), args);
+    timeout->start();
 }
 
 QVariantList DownloaderEngine::parseFormatsJson(const QByteArray &rawJson) {

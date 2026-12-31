@@ -13,6 +13,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkAccessManager>
+#include <QNetworkInformation>
+#include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProcess>
@@ -41,6 +43,7 @@ Backend::Backend(QObject *parent) : QObject(parent) {
     // Headless CLI commands construct a QCoreApplication and never run an
     // event loop, so there is no point starting a background snapshot there.
     if (qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
+        initNetworkMonitor();
         refresh();
         startBridgeServer();
         QTimer::singleShot(250, this, &Backend::checkDependencyVersions);
@@ -955,6 +958,100 @@ void Backend::setDefaultDownloadDir(const QString &dir) {
     emit settingsChanged();
 }
 
+bool Backend::isValidProxyUrl(const QString &url) {
+    const QString trimmed = url.trimmed();
+    if (trimmed.isEmpty())
+        return true;
+    const QUrl parsed(trimmed);
+    const QString scheme = parsed.scheme().toLower();
+    return (scheme == QLatin1String("http") || scheme == QLatin1String("https")
+            || scheme == QLatin1String("socks5"))
+           && !parsed.host().isEmpty() && parsed.port() > 0;
+}
+
+void Backend::applyNetworkProxy() {
+    if (!m_network)
+        return;
+    if (m_proxyUrl.isEmpty() || !isValidProxyUrl(m_proxyUrl)) {
+        m_network->setProxy(QNetworkProxy::DefaultProxy);
+        return;
+    }
+    const QUrl parsed(m_proxyUrl);
+    const QNetworkProxy::ProxyType type =
+        (parsed.scheme().compare(QLatin1String("socks5"), Qt::CaseInsensitive) == 0)
+            ? QNetworkProxy::Socks5Proxy
+            : QNetworkProxy::HttpProxy;
+    QNetworkProxy proxy(type, parsed.host(), static_cast<quint16>(parsed.port()));
+    if (!parsed.userName().isEmpty())
+        proxy.setUser(parsed.userName());
+    if (!parsed.password().isEmpty())
+        proxy.setPassword(parsed.password());
+    m_network->setProxy(proxy);
+}
+
+QString Backend::friendlyNetworkError(const QNetworkReply *reply) {
+    if (!reply)
+        return tr("Network error");
+    switch (reply->error()) {
+    case QNetworkReply::TimeoutError:
+        return tr("Request timed out — check your internet connection");
+    case QNetworkReply::HostNotFoundError:
+        return tr("Host not found — check DNS or internet connection");
+    case QNetworkReply::ConnectionRefusedError:
+        return tr("Connection refused by remote server");
+    case QNetworkReply::ProxyConnectionRefusedError:
+    case QNetworkReply::ProxyConnectionClosedError:
+    case QNetworkReply::ProxyNotFoundError:
+    case QNetworkReply::ProxyTimeoutError:
+        return tr("Proxy connection failed — verify proxy settings");
+    case QNetworkReply::SslHandshakeFailedError:
+        return tr("TLS/SSL handshake failed");
+    default:
+        return reply->errorString();
+    }
+}
+
+void Backend::initNetworkMonitor() {
+    if (!QNetworkInformation::loadDefaultBackend())
+        return;
+    auto *netInfo = QNetworkInformation::instance();
+    if (!netInfo)
+        return;
+    auto updateReachability = [this, netInfo](bool announce) {
+        const auto r = netInfo->reachability();
+        const bool nowOnline = (r != QNetworkInformation::Reachability::Disconnected);
+        if (m_online == nowOnline)
+            return;
+        m_online = nowOnline;
+        emit onlineChanged();
+        if (!nowOnline) {
+            if (announce)
+                setStatus(tr("Offline — waiting for network connection"));
+            logMessage(QStringLiteral("Network disconnected"));
+        } else if (announce) {
+            setStatus(tr("Back online"));
+            logMessage(QStringLiteral("Network reachable"));
+            refreshQuietly();
+        }
+    };
+    updateReachability(false);
+    connect(netInfo, &QNetworkInformation::reachabilityChanged, this, [updateReachability](auto) {
+        updateReachability(true);
+    });
+}
+
+void Backend::syncEngineOptions() {
+    if (useNativeEngine() && m_engine) {
+        m_engine->setEnvironment(scriptEnvironment());
+        m_engine->syncRuntimeOptions();
+    } else if (qobject_cast<QGuiApplication *>(QCoreApplication::instance())
+               && !scriptPath().isEmpty()
+               && envOverride("SDM_SCRIPT", "OMA_QDL_SCRIPT").isEmpty()) {
+        QString err;
+        command({QStringLiteral("--json"), QStringLiteral("setoptions")}, &err, 2000);
+    }
+}
+
 void Backend::setMaxConcurrentDownloads(int count) {
     const int clamped = qBound(1, count, 10);
     if (m_maxConcurrentDownloads == clamped)
@@ -962,6 +1059,7 @@ void Backend::setMaxConcurrentDownloads(int count) {
     m_maxConcurrentDownloads = clamped;
     saveSettings();
     emit settingsChanged();
+    syncEngineOptions();
 }
 
 void Backend::setCookiesBrowser(const QString &browser) {
@@ -975,11 +1073,17 @@ void Backend::setCookiesBrowser(const QString &browser) {
 
 void Backend::setProxyUrl(const QString &url) {
     const QString normalized = url.trimmed();
+    if (!isValidProxyUrl(normalized)) {
+        setStatus(tr("Invalid proxy URL — use http://host:port or socks5://host:port"));
+        return;
+    }
     if (m_proxyUrl == normalized)
         return;
     m_proxyUrl = normalized;
     saveSettings();
+    applyNetworkProxy();
     emit settingsChanged();
+    syncEngineOptions();
 }
 
 void Backend::resetSettings() {
@@ -988,7 +1092,9 @@ void Backend::resetSettings() {
     m_cookiesBrowser = QStringLiteral("none");
     m_proxyUrl.clear();
     saveSettings();
+    applyNetworkProxy();
     emit settingsChanged();
+    syncEngineOptions();
     setStatus(tr("Settings reset to defaults"));
 }
 
@@ -1027,12 +1133,19 @@ void Backend::pauseAllAndQuit() {
 
 QString Backend::appVersion() const {
     const QString v = QCoreApplication::applicationVersion().trimmed();
-    return v.isEmpty() ? QStringLiteral("1.5.0") : v;
+    return v.isEmpty() ? QStringLiteral("1.5.1") : v;
 }
 
 void Backend::checkForUpdates(bool automatic) {
     if (m_checkingUpdate || m_updatingApp)
         return;
+    if (!m_online) {
+        if (!automatic) {
+            m_updateStatus = tr("Offline — connect to the internet to check for updates");
+            emit updateStateChanged();
+        }
+        return;
+    }
     const qint64 now = QDateTime::currentSecsSinceEpoch();
     if (automatic && m_lastUpdateCheck > 0 && (now - m_lastUpdateCheck) < 86400)
         return;
@@ -1042,8 +1155,10 @@ void Backend::checkForUpdates(bool automatic) {
         m_updateStatus = tr("Checking for updates…");
     emit updateStateChanged();
 
-    if (!m_network)
+    if (!m_network) {
         m_network = new QNetworkAccessManager(this);
+        applyNetworkProxy();
+    }
 
     auto finishWith = [this, automatic, now](const QString &latest, const QString &errorMsg) {
         m_checkingUpdate = false;
@@ -1105,12 +1220,12 @@ void Backend::checkForUpdates(bool automatic) {
         QNetworkReply *tagReply = m_network->get(tagReq);
         connect(tagReply, &QNetworkReply::finished, this, [tagReply, finishWith]() {
             const auto tagErr = tagReply->error();
-            const QString tagErrStr = tagReply->errorString();
+            const QString friendlyErr = friendlyNetworkError(tagReply);
             const QByteArray body = tagReply->readAll();
             tagReply->deleteLater();
 
             if (tagErr != QNetworkReply::NoError) {
-                finishWith({}, tr("Could not check for updates: %1").arg(tagErrStr));
+                finishWith({}, tr("Could not check for updates: %1").arg(friendlyErr));
                 return;
             }
 
@@ -1675,11 +1790,13 @@ void Backend::checkDependencyVersions() {
                 process->deleteLater();
                 updateYtDlpVersionInfo(ver, m_latestYtDlpVersion);
 
-                if (ver.isEmpty())
+                if (ver.isEmpty() || !m_online)
                     return;
 
-                if (!m_network)
+                if (!m_network) {
                     m_network = new QNetworkAccessManager(this);
+                    applyNetworkProxy();
+                }
                 QNetworkRequest req(QUrl(QStringLiteral("https://github.com/yt-dlp/yt-dlp/releases/latest")));
                 req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
                 req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("simple-download-manager"));

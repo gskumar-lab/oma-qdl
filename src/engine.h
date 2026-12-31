@@ -22,6 +22,7 @@ public:
     ~DownloaderEngine() override;
 
     void setEnvironment(const QProcessEnvironment &env);
+    void syncRuntimeOptions();
 
     // Executes a `--json <subcommand> ...` command natively and returns the
     // JSON payload (matching integrated-downloader.sh's schema).
@@ -88,10 +89,10 @@ private:
                         QString *errorOut = nullptr, int timeoutMs = 2000);
 
     // Snapshot builders & completion harvesting
-    void harvestCompletedAria2();
+    void harvestCompletedAria2(bool aria2Up);
     QJsonObject buildSnapshot();
-    QJsonArray buildActive();
-    QJsonArray buildQueue();
+    QJsonArray buildActive(bool aria2Up);
+    QJsonArray buildQueue(bool aria2Up);
     QJsonArray buildLines(const QString &filePath) const;
     QJsonArray buildCompleted() const;
 

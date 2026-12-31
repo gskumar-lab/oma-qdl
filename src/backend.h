@@ -11,6 +11,7 @@
 class DownloaderEngine;
 class PortalPicker;
 class QNetworkAccessManager;
+class QNetworkReply;
 class QProcess;
 class QTcpServer;
 class QTimer;
@@ -26,6 +27,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(QString speedLimit READ speedLimit NOTIFY speedLimitChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(bool online READ online NOTIFY onlineChanged)
     Q_PROPERTY(QString scriptPath READ scriptPath CONSTANT)
     Q_PROPERTY(QVariantList dependencies READ dependencies NOTIFY dependenciesChanged)
     Q_PROPERTY(int missingRequiredCount READ missingRequiredCount NOTIFY dependenciesChanged)
@@ -61,6 +63,8 @@ public:
     QString status() const { return m_status; }
     QString speedLimit() const { return m_speedLimit; }
     bool busy() const { return m_busy; }
+    bool online() const { return m_online; }
+    Q_INVOKABLE static bool isValidProxyUrl(const QString &url);
     QString scriptPath() const;
     QVariantList dependencies() const { return m_dependencies; }
     int missingRequiredCount() const { return m_missingRequiredCount; }
@@ -163,6 +167,7 @@ signals:
     void torrentPicked(const QString &path);
     void updateStateChanged();
     void troubleshootingLogChanged();
+    void onlineChanged();
     void mediaOptionsRequested(const QString &url);
     void formatsReady(const QVariantList &formats);
     void formatsFailed(const QString &error);
@@ -191,6 +196,10 @@ private:
     void scanDependencies();
     void logMessage(const QString &message);
     void startBridgeServer();
+    void initNetworkMonitor();
+    void applyNetworkProxy();
+    void syncEngineOptions();
+    static QString friendlyNetworkError(const QNetworkReply *reply);
     void checkDependencyVersions();
     void launch(const QString &target);
     QString resolveCompletedPath(const QVariantMap &item) const;
@@ -232,6 +241,7 @@ private:
     QString m_proxyUrl;
     qint64 m_lastUpdateCheck = 0;
     bool m_finishInBackground = false;
+    bool m_online = true;
     DownloaderEngine *m_engine = nullptr;
     PortalPicker *m_portalPicker = nullptr;
     QString m_latestVersion;
